@@ -392,6 +392,10 @@ test('interview speech feedback retains faster and slower pace findings', () => 
   now = 45000;
   const summary = tracker.finish();
   assert.strictEqual(summary.status, 'ok');
+  assert.strictEqual(summary.analysisStatus, 'ok');
+  assert.strictEqual(summary.baselineWpm, 140);
+  assert.strictEqual(summary.answers[0].answerLengthMs, 45000);
+  assert.deepStrictEqual(summary.paceMeasurements.map(({ wpm }) => wpm), [80, 140, 200]);
   assert.deepStrictEqual(
     summary.findings.filter(finding => finding.kind === 'pace')
       .map(({ wpm, baselineWpm }) => [wpm, baselineWpm]),

@@ -265,9 +265,10 @@
           <svg class="g-icon" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3c-7.4 0-13.7 4.2-16.9 10.3z"/><path fill="#4CAF50" d="M24 45c5.2 0 10-2 13.5-5.2l-6.2-5.3C29.4 36.4 26.8 37 24 37c-5.2 0-9.6-3.3-11.2-7.9l-6.5 5C9.4 40.7 16.1 45 24 45z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.2-4.1 5.5l6.2 5.3C40.9 36 44 30.6 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
           Sign in with Google
         </button>
+        <a class="btn btn-outline btn-lg" href="app.html">Practice as a Guest</a>
         <a class="btn btn-outline btn-lg" href="#story">See How It Works</a>
       </div>
-      <p class="stat-source reveal visible" id="auth-status-note" style="margin-top:14px;"></p>
+      <p class="stat-source reveal visible" id="auth-status-note" role="status" style="margin-top:14px;"></p>
     </div>
     <div class="scroll-cue"><span>Scroll</span><span class="line"></span></div>
   </header>
@@ -636,6 +637,7 @@
     };
     firebase.initializeApp(firebaseConfig);
     const auth = firebase.auth();
+    const localSignIn = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     const statusNote = document.getElementById('auth-status-note');
     const buttons = [
       document.getElementById('nav-signin-btn'),
@@ -657,20 +659,18 @@
       if (statusNote) statusNote.textContent = 'Sign-in failed — please try again.';
     });
 
-    // signInWithRedirect (not signInWithPopup): popup-based sign-in needs a
-    // cross-origin frame talking to the authDomain, which Safari's default
-    // third-party-storage blocking silently breaks. Redirect is a full page
-    // navigation instead, and is Firebase's recommended approach for Safari.
     async function handleSignIn() {
       buttons.forEach(b => b.disabled = true);
-      if (statusNote) statusNote.textContent = 'Redirecting to Google sign-in…';
+      if (statusNote) statusNote.textContent = 'Opening Google sign-in…';
       try {
         const provider = new firebase.auth.GoogleAuthProvider();
-        await auth.signInWithRedirect(provider);
-        // Page navigates away here — the return trip is handled above.
+        if (localSignIn) await auth.signInWithPopup(provider);
+        else await auth.signInWithRedirect(provider);
       } catch (err) {
         console.warn('[Auth] Sign-in failed:', err);
-        if (statusNote) statusNote.textContent = 'Sign-in failed — please try again.';
+        if (statusNote) statusNote.textContent = err.code === 'auth/unauthorized-domain'
+          ? 'This host is not authorized in Firebase. You can still practice as a guest.'
+          : 'Google sign-in failed. You can still practice as a guest.';
         buttons.forEach(b => b.disabled = false);
       }
     }

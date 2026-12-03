@@ -210,6 +210,12 @@ def analyze_pace(
     eligible full windows. Flag relative deviations at or above threshold.
     Confidence is checked when supplied. Short trailing windows are excluded.
     """
+    return _analyze_pace(
+        prepare_sessions(data), window_ms, threshold, min_windows, min_confidence
+    )
+
+
+def _analyze_pace(sessions, window_ms, threshold, min_windows, min_confidence, *, detailed=False):
     _check_integer(window_ms, "window_ms")
     _check_integer(min_windows, "min_windows")
     if window_ms == 0 or min_windows < 2:
@@ -220,38 +226,44 @@ def analyze_pace(
         raise ValueError("min_confidence must be between zero and one")
 
     summaries = {}
-    for session_id, answers in prepare_sessions(data).items():
-        observations = [
+    for session_id, answers in sessions.items():
+        observations = sorted([
             (answer, start, end, wpm)
             for answer in answers
             for start, end, wpm in _pace_windows(answer, window_ms, min_confidence)
-        ]
+        ], key=lambda item: item[1])
+        baseline = None
+        if len(observations) >= min_windows:
+            baseline = median(wpm for _, _, _, wpm in observations)
+        if baseline == 0:
+            baseline = None
         summary = {
             "version": 1,
             "sessionId": session_id,
-            "status": "not enough data",
+            "status": "ok" if baseline is not None else "not enough data",
             "findings": [],
         }
         summaries[session_id] = summary
-        if len(observations) < min_windows:
-            continue
-        baseline = median(wpm for _, _, _, wpm in observations)
-        if baseline <= 0:
-            continue
-        summary["status"] = "ok"
-        summary["findings"] = [
+        measurements = [
             {
                 "questionId": answer["questionId"],
                 "answerId": answer["answerId"],
                 "startMs": start,
                 "endMs": end,
-                "kind": "pace",
                 "wpm": wpm,
-                "baselineWpm": baseline,
+                "relativeChange": (wpm - baseline) / baseline if baseline is not None else None,
             }
-            for answer, start, end, wpm in sorted(observations, key=lambda item: item[1])
-            if abs(wpm - baseline) / baseline >= threshold
+            for answer, start, end, wpm in observations
         ]
+        if detailed:
+            summary.update(baselineWpm=baseline, paceMeasurements=measurements)
+        for measurement in measurements:
+            change = measurement["relativeChange"]
+            if change is not None and abs(change) >= threshold:
+                finding = dict(measurement, kind="pace", baselineWpm=baseline)
+                if not detailed:
+                    del finding["relativeChange"]
+                summary["findings"].append(finding)
     return summaries
 
 
@@ -262,12 +274,16 @@ def analyze_answer_moments(data, *, pause_threshold_ms=3000):
     by speech within one answer are eligible. A restart cue is timestamped at
     the start of its containing segment because word timing is unavailable.
     """
+    return _analyze_answer_moments(prepare_sessions(data), pause_threshold_ms)
+
+
+def _analyze_answer_moments(sessions, pause_threshold_ms):
     _check_integer(pause_threshold_ms, "pause_threshold_ms")
     if pause_threshold_ms == 0:
         raise ValueError("pause_threshold_ms must be positive")
 
     summaries = {}
-    for session_id, answers in prepare_sessions(data).items():
+    for session_id, answers in sessions.items():
         findings = []
         pause_timing = {}
         for answer in answers:
@@ -303,4 +319,52 @@ def analyze_answer_moments(data, *, pause_threshold_ms=3000):
             "pauseTimingByAnswer": pause_timing,
             "findings": sorted(findings, key=lambda finding: finding["startMs"]),
         }
+    return summaries
+
+
+def analyze_session(
+    data, *, window_ms=15000, threshold=0.25, min_windows=3, min_confidence=0.6,
+    pause_threshold_ms=3000,
+):
+    """Return JSON-ready dashboard summaries keyed by session ID."""
+    sessions = prepare_sessions(data)
+    summaries = _analyze_pace(
+        sessions, window_ms, threshold, min_windows, min_confidence, detailed=True
+    )
+    moments = _analyze_answer_moments(sessions, pause_threshold_ms)
+    for session_id, summary in summaries.items():
+        moment_summary = moments[session_id]
+        pause_timing = moment_summary["pauseTimingByAnswer"]
+        measured_answers = {window["answerId"] for window in summary["paceMeasurements"]}
+        answers = []
+        for answer in sessions[session_id]:
+            answer_id = answer["answerId"]
+            pace_available = summary["status"] == "ok" and answer_id in measured_answers
+            answers.append({
+                "questionId": answer["questionId"],
+                "answerId": answer_id,
+                "startMs": answer["startMs"],
+                "endMs": answer["endMs"],
+                "answerLengthMs": answer["endMs"] - answer["startMs"],
+                "paceStatus": "ok" if pace_available else "not enough data",
+                "pauseStatus": "ok" if pause_timing[answer_id] == "available" else "not enough data",
+                "restartStatus": "ok" if answer["transcriptSegments"] else "not enough data",
+            })
+        checks = {
+            answer[field]
+            for answer in answers
+            for field in ("paceStatus", "pauseStatus", "restartStatus")
+        }
+        analysis_status = "not enough data"
+        if "ok" in checks:
+            analysis_status = "ok" if len(checks) == 1 else "partial"
+        summary.update(
+            analysisStatus=analysis_status,
+            answers=answers,
+            pauseTimingByAnswer=pause_timing,
+            findings=sorted(
+                summary["findings"] + moment_summary["findings"],
+                key=lambda finding: finding["startMs"],
+            ),
+        )
     return summaries

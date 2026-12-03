@@ -1,6 +1,7 @@
+import json
 import unittest
 
-from backend.sentiment_tracker import analyze_answer_moments
+from backend.sentiment_tracker import analyze_answer_moments, analyze_session
 
 
 def answer(answer_id, start, end, *segments):
@@ -18,6 +19,30 @@ def answer(answer_id, start, end, *segments):
 
 
 class AnswerMomentsTest(unittest.TestCase):
+    def test_dashboard_response_combines_checks_without_transcript_text(self):
+        summary = analyze_session([
+            answer("1", 0, 15000, (100, 500, "Private transcript.")),
+            answer("2", 15000, 30000, (15100, 15500, "Private transcript.")),
+            answer("3", 30000, 45000,
+                   (30100, 30500, "Private transcript."),
+                   (33500, 34500, "Let me start again.")),
+            answer("4", 45000, 47000),
+        ])["session"]
+
+        self.assertEqual(summary["analysisStatus"], "partial")
+        self.assertEqual(summary["baselineWpm"], 8)
+        self.assertEqual([item["relativeChange"] for item in summary["paceMeasurements"]], [0, 0, 2])
+        self.assertEqual(
+            [(item["kind"], item["startMs"], item["endMs"]) for item in summary["findings"]],
+            [("pace", 30000, 45000), ("pause", 30500, 33500), ("possible_restart", 33500, 34500)],
+        )
+        evaluated, _, _, missing = summary["answers"]
+        self.assertEqual((evaluated["paceStatus"], evaluated["restartStatus"]), ("ok", "ok"))
+        self.assertEqual(missing["answerLengthMs"], 2000)
+        self.assertEqual(missing["restartStatus"], "not enough data")
+        self.assertNotIn("Private transcript", json.dumps(summary, allow_nan=False))
+        self.assertNotIn("Let me start again", json.dumps(summary, allow_nan=False))
+
     def test_only_bracketed_gaps_count_and_overlapping_speech_extends_the_bound(self):
         answers = [
             answer("1", 0, 22000, (4000, 8000, "First."),

@@ -14,7 +14,7 @@ function createSpeakingPace({
     throw new RangeError('Invalid speaking pace settings');
   }
 
-  let sessionId, origin, answer, episode, observations, attempt;
+  let sessionId, origin, answer, episode, observations, answers, attempt;
   let moments, pauseTimingByAnswer, previousSpeechEnd;
   let speaking = false;
   const offset = () => Math.max(0, Math.round(now() - origin));
@@ -26,6 +26,9 @@ function createSpeakingPace({
       endMs: episode.endMs ?? endMs,
       usable: episode.endMs != null && episode.words > 0 && episode.usable,
     });
+    if (episode.words > 0 && episode.endMs != null && episode.endMs <= endMs) {
+      answer.restartChecked = true;
+    }
     if (episode.restart && episode.endMs != null && episode.endMs <= endMs) {
       moments.push({
         questionId: answer.questionId, answerId: answer.answerId,
@@ -39,6 +42,12 @@ function createSpeakingPace({
   function closeAnswer(endMs) {
     if (!answer) return;
     saveEpisode(endMs);
+    answers.push({
+      questionId: answer.questionId, answerId: answer.answerId,
+      startMs: answer.startMs, endMs, answerLengthMs: endMs - answer.startMs,
+      pauseStatus: pauseTimingByAnswer[answer.answerId] === 'available' ? 'ok' : 'not enough data',
+      restartStatus: answer.restartChecked ? 'ok' : 'not enough data',
+    });
     if (!answer.invalid) {
       const windows = new Map();
       for (const segment of answer.episodes) {
@@ -87,7 +96,7 @@ function createSpeakingPace({
   }
 
   function clear() {
-    answer = episode = observations = null;
+    answer = episode = observations = answers = null;
     moments = pauseTimingByAnswer = previousSpeechEnd = null;
     speaking = false;
   }
@@ -97,6 +106,7 @@ function createSpeakingPace({
       origin = now();
       sessionId = id;
       observations = [];
+      answers = [];
       moments = [];
       pauseTimingByAnswer = {};
       attempt = 0;
@@ -161,12 +171,25 @@ function createSpeakingPace({
       const baselineWpm = ordered.length % 2 ? ordered[middle] :
         (ordered[middle - 1] + ordered[middle]) / 2;
       const reliable = ordered.length >= minWindows && baselineWpm > 0;
-      const paceFindings = reliable ? observations
-        .filter(window => Math.abs(window.wpm - baselineWpm) / baselineWpm >= threshold)
-        .map(window => ({ ...window, baselineWpm })) : [];
+      const paceMeasurements = observations.sort((a, b) => a.startMs - b.startMs)
+        .map(({ kind, ...window }) => ({
+          ...window,
+          relativeChange: reliable ? (window.wpm - baselineWpm) / baselineWpm : null,
+        }));
+      const paceFindings = paceMeasurements
+        .filter(window => window.relativeChange !== null && Math.abs(window.relativeChange) >= threshold)
+        .map(window => ({ ...window, kind: 'pace', baselineWpm }));
+      const measuredAnswers = new Set(paceMeasurements.map(window => window.answerId));
+      for (const item of answers) {
+        item.paceStatus = reliable && measuredAnswers.has(item.answerId) ? 'ok' : 'not enough data';
+      }
+      const checks = answers.flatMap(item => [item.paceStatus, item.pauseStatus, item.restartStatus]);
       const findings = [...paceFindings, ...moments].sort((a, b) => a.startMs - b.startMs);
       const summary = {
         version: 1, sessionId, status: reliable ? 'ok' : 'not enough data',
+        analysisStatus: checks.every(check => check === 'ok') ? 'ok' :
+          checks.includes('ok') ? 'partial' : 'not enough data',
+        answers, baselineWpm: reliable ? baselineWpm : null, paceMeasurements,
         pauseTimingByAnswer, findings,
       };
       clear();

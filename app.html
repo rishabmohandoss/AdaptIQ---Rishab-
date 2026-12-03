@@ -2842,7 +2842,7 @@ Clarity</div>
               <h3>Anxiety</h3>
             </div>
           </div>
-          <button class="weakness-continue-btn" id="weakness-continue-btn" disabled>Continue →</button>
+          <button class="weakness-continue-btn" id="weakness-continue-btn" disabled>Set Up Practice Interview →</button>
         </div>
       </div>
 
@@ -3047,6 +3047,7 @@ Clarity</div>
 
           firebase.initializeApp(firebaseConfig);
           const auth = firebase.auth();
+          const localSignIn = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
           window.AdaptIQ_Auth = { auth, app: firebase.app() };
 
           function setAvatar(el, user) {
@@ -3076,10 +3077,6 @@ Clarity</div>
             setAvatar(avatarLg, user);
           });
 
-          // signInWithRedirect (not signInWithPopup): popup-based sign-in needs a
-          // cross-origin frame talking to the authDomain, which Safari's default
-          // third-party-storage blocking silently breaks. Redirect is a full page
-          // navigation instead, and is Firebase's recommended approach for Safari.
           auth.getRedirectResult().catch((err) => {
             console.warn('[Auth] Redirect sign-in failed:', err);
             subEl.textContent = 'Sign-in failed — see console';
@@ -3092,11 +3089,13 @@ Clarity</div>
             }
             try {
               const provider = new firebase.auth.GoogleAuthProvider();
-              await auth.signInWithRedirect(provider);
-              // Page navigates away here — getRedirectResult() above handles the return trip.
+              if (localSignIn) await auth.signInWithPopup(provider);
+              else await auth.signInWithRedirect(provider);
             } catch (err) {
               console.warn('[Auth] Sign-in failed:', err);
-              subEl.textContent = 'Sign-in failed — see console';
+              subEl.textContent = err.code === 'auth/unauthorized-domain'
+                ? 'This host is not authorized in Firebase'
+                : 'Google sign-in failed — see console';
             }
           });
 
