@@ -66,6 +66,68 @@ The provisional restart rule matches explicit start-over phrases at the start of
 
 The browser applies the same cue rule and uses completed speech-recognition episodes as timing evidence. A recognition interruption or question change breaks continuity for pause detection. The interview review shows the speech feedback when the candidate ends the session. Set `window.AdaptIQPaceConfig.pauseThresholdMs` in `config.js` to change the browser's default of 3000 ms.
 
+## Dashboard response
+
+The browser passes the response object as `paceSummary` on the `session:end` event. For Python callers, `backend.sentiment_tracker.analyze_session(data)` returns a dictionary keyed by session ID. Serialize the value for the requested session to get the same response shape. Empty input yields an empty dictionary.
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `sessionId` | Schema version and the interview session identifier. |
+| `analysisStatus` | `ok` when all answer checks ran, `partial` when some ran, or `not enough data` when none ran. |
+| `status` | Existing session-level pace comparison status. `ok` means a usable baseline exists. |
+| `answers` | Answer records in interview order, including answers with no speech evidence. Use `answerId` to join measurements and findings. `questionId` identifies the prompt. |
+| `answers[].answerLengthMs` | Elapsed answer time, calculated as `endMs - startMs`. It includes silence within the answer interval. In the browser, the interval runs from when the prompt becomes active to the next prompt or session end. |
+| `answers[].paceStatus`, `pauseStatus`, `restartStatus` | Each is `ok` when the check had usable evidence and `not enough data` otherwise. Pace needs a session baseline and at least one measured window in that answer. Pause needs a timed speech pair. Restart needs timed transcript evidence. |
+| `baselineWpm` | Median session pace across eligible windows, or `null` when unavailable. |
+| `paceMeasurements` | All eligible pace windows, including those within the threshold. `wpm` is words per minute of elapsed window time. `relativeChange` is `(wpm - baselineWpm) / baselineWpm`, or `null` when the baseline is unavailable. A value of `0.6` means 60% above baseline. |
+| `findings` | Timeline highlights ordered by start time. `kind` is `pace`, `pause`, or `possible_restart`. Pace highlights include their comparison. The other highlights include a short `reason`. |
+| `pauseTimingByAnswer` | Existing lookup retained for the interview review. Values are `available` or `unavailable`. |
+
+All `startMs` and `endMs` values are offsets from session start. To display an empty state, filter `findings` by answer and kind. An evaluated check with an empty list can display “No moments detected.” A check with `not enough data` can display “Not enough data.” For example, the second answer below can show its length even though its speech checks lack evidence. The response contains derived measurements, timings, and coaching reasons. Audio, video, and transcript text are excluded.
+
+```json
+{
+  "version": 1,
+  "sessionId": "sess_8c31",
+  "analysisStatus": "partial",
+  "status": "ok",
+  "answers": [
+    {
+      "questionId": "0", "answerId": "1",
+      "startMs": 0, "endMs": 45000, "answerLengthMs": 45000,
+      "paceStatus": "ok", "pauseStatus": "ok", "restartStatus": "ok"
+    },
+    {
+      "questionId": "1", "answerId": "2",
+      "startMs": 45000, "endMs": 51000, "answerLengthMs": 6000,
+      "paceStatus": "not enough data", "pauseStatus": "not enough data",
+      "restartStatus": "not enough data"
+    }
+  ],
+  "baselineWpm": 100,
+  "paceMeasurements": [
+    {"questionId": "0", "answerId": "1", "startMs": 0, "endMs": 15000, "wpm": 100, "relativeChange": 0},
+    {"questionId": "0", "answerId": "1", "startMs": 15000, "endMs": 30000, "wpm": 100, "relativeChange": 0},
+    {"questionId": "0", "answerId": "1", "startMs": 30000, "endMs": 45000, "wpm": 160, "relativeChange": 0.6}
+  ],
+  "pauseTimingByAnswer": {"1": "available", "2": "unavailable"},
+  "findings": [
+    {
+      "kind": "pause", "questionId": "0", "answerId": "1", "startMs": 5000, "endMs": 8500,
+      "reason": "Gap between timed speech segments reached the pause threshold."
+    },
+    {
+      "kind": "possible_restart", "questionId": "0", "answerId": "1", "startMs": 8500, "endMs": 14000,
+      "reason": "Transcript contains an explicit start-over phrase."
+    },
+    {
+      "kind": "pace", "questionId": "0", "answerId": "1", "startMs": 30000, "endMs": 45000,
+      "wpm": 160, "baselineWpm": 100, "relativeChange": 0.6
+    }
+  ]
+}
+```
+
 ## Access and deletion
 
 - Capture and feature extraction happen upstream on the candidate's device. Release raw audio buffers and video frames after feature extraction and stop capture and clear remaining buffers at session end, cancellation, or error. The analytics module accepts transcript text and numeric measurements only.
