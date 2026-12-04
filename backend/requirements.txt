@@ -1,2 +1,6 @@
 Flask>=3.1,<4
 clerk-backend-api
+psycopg[binary]>=3,<4
+python-dotenv>=1,<2
+SQLAlchemy>=2,<3
+svix

@@ -54,6 +54,17 @@ Enable password recovery if passwords are enabled. Clerk's sign-in and sign-up
 components display field validation, duplicate-identity, verification, and
 recovery errors.
 
+### Verify account access
+
+Use the team's Clerk development instance and two approved test identities.
+
+1. Open **Create account** and submit with required fields missing. Confirm Clerk identifies the fields. Complete sign-up and verification for the first test identity.
+2. Refresh the interview and navigate to the landing page. Confirm both pages show the active account. Attempt registration with the same verified identity in a separate browser session and confirm it does not provision a second account.
+3. In the first account, prepare a practice interview with synthetic resume text, a job description, and coaching areas. Sign out from the Profile menu. Sign in as the second account in the same tab and confirm the job description, resume, selected coaching areas, and review are absent. Check that each account sees only its own saved tracker records.
+4. If password sign-in is enabled, use Clerk's password recovery flow with the test identity and confirm sign-in works with the reset password. If passwords are disabled, recovery is handled by the configured identity provider or passwordless sign-in method.
+
+An account change resets the in-progress interview for the current tab. Appearance preferences are shared by that browser. The backend returns `ACCOUNT_LINK_REQUIRED` when a different Clerk account presents a verified email that already belongs to a local account. Clerk's dashboard settings control prevention of duplicate identities at sign-up.
+
 For backend account provisioning, configure a Clerk webhook for
 `user.created` that points to `https://<backend-host>/api/webhooks/clerk`.
 Copy the webhook signing secret into `CLERK_WEBHOOK_SIGNING_SECRET` in the
