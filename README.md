@@ -44,17 +44,36 @@ cd AdaptIQ-IT491
 
 ### Run the Project
 
-Start a local server:
+Start the local preview server:
 
 ```bash
-npx serve .
+python -B local_server.py
 ```
 
 Open the local URL shown in your terminal. Allow camera and microphone access when testing features that need them.
 
-Some features require additional configuration. Check with the project mentors for the approved setup and review `config.example.js`.
+The preview server reads `CLERK_PUBLISHABLE_KEY` from the environment or local `.env` file. For static hosting, set `clerkPublishableKey` in `config.js` using `config.example.js` as a template. Use the public Clerk publishable key. Keep the Clerk secret key and database credentials on the backend.
 
 Do not commit private API keys or credentials. Values included in browser JavaScript are visible to visitors.
+
+### Verify the practice interview
+
+Run both suites from the repository root.
+
+```powershell
+node --test tests/*.test.js
+python -B -m unittest discover -s tests -v
+```
+
+The suites exercise guest setup, Clerk session state and sign-out with simulated responses, microphone and recognition events, question and session timing, the dashboard JSON, and detection quality on [labeled synthetic samples](analytics-data-contract.md#synthetic-speech-analytics-validation).
+
+Use these browser checks for hardware and services outside the automated suites:
+
+1. Open the homepage in a browser with speech recognition support. Choose **Practice as a Guest**, generate built-in questions, and start the interview without signing in.
+2. Allow microphone access. Speak a few sentences and confirm **Words detected** increases. Mute the microphone, speak again, and confirm the count holds. Unmute and check that the count resumes.
+3. After a pause of at least three seconds, resume speaking and try saying “Let me start again” at the start of a phrase. End the session and confirm the review shows timestamped feedback if the recognizer supplied usable speech timing.
+4. Repeat with only the microphone allowed, then repeat with microphone permission denied. Confirm the first run can recognize words and the denied run displays a permission message.
+5. Using a Clerk development instance, click **Sign In** and complete the flow with a test account. Confirm the interview Profile menu recognizes the account. Sign out there, then return to the homepage and confirm it shows a signed-out state.
 
 ## Project Structure
 

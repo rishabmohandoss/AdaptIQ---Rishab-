@@ -1,5 +1,16 @@
 /* Browser-local speech feedback from recognition events. */
-const RESTART_CUE = /(?:^|[.!?]\s+)\s*(?:(?:actually|sorry)[,\s]+)?(?:let\s+me\s+(?:start\s+(?:again|over)|restart)|i(?:['’]ll|\s+will)\s+start\s+(?:again|over))\b/iu;
+const RESTART_CUE = /(?:^|[.!?] ) *(?:(?:actually|sorry)[, ]+)?(?:let me (?:start (?:again|over)|restart)|i(?:['’]ll| will) start (?:again|over)) *(?:[.!?]|$)/iu;
+const INTERRUPTED_OPENING = /(?:^|[.!?] ) *([a-z]+ [a-z]+)(?: [a-z]+)* *(?:—|–|--|…|\.{3}) *\1\b/iu;
+const REPEATED_OPENING = /(?:^|[.!?] ) *([a-z]+ [a-z]+ [a-z]+)(?: [a-z]+)*? \1 [a-z]+/iu;
+
+function restartReason(text) {
+  const normalized = text.trim().replace(/\s+/gu, ' ');
+  if (INTERRUPTED_OPENING.test(normalized) || REPEATED_OPENING.test(normalized)) {
+    return 'The opening words of a sentence were repeated.';
+  }
+  if (RESTART_CUE.test(normalized)) return 'Transcript contains an explicit start-over phrase.';
+  return null;
+}
 
 const REFLECTION_COPY = {
   faster: {
@@ -15,8 +26,8 @@ const REFLECTION_COPY = {
     suggestion: 'If you’d like, think about whether the pause gave you time to gather your thoughts.',
   },
   possible_restart: {
-    message: 'You may have started your answer again here.',
-    suggestion: 'If you’d like, think about what you wanted to express when you started again.',
+    message: 'You may have restarted a sentence here.',
+    suggestion: 'If you’d like, reflect on whether beginning the sentence again helped you express your point.',
   },
 };
 
@@ -48,11 +59,11 @@ function createSpeakingPace({
     if (episode.words > 0 && episode.endMs != null && episode.endMs <= endMs) {
       answer.restartChecked = true;
     }
-    if (episode.restart && episode.endMs != null && episode.endMs <= endMs) {
+    if (episode.restartReason && episode.endMs != null && episode.endMs <= endMs) {
       moments.push({
         questionId: answer.questionId, answerId: answer.answerId,
         startMs: episode.startMs, endMs: episode.endMs, kind: 'possible_restart',
-        reason: 'Transcript contains an explicit start-over phrase.',
+        reason: episode.restartReason,
       });
     }
     episode = null;
@@ -173,7 +184,7 @@ function createSpeakingPace({
         return;
       }
       episode.words += text.split(/\s+/u).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
-      if (RESTART_CUE.test(text)) episode.restart = true;
+      episode.restartReason ??= restartReason(text);
       if (Number.isFinite(confidence) && confidence < minConfidence) episode.usable = false;
     },
     recognitionEnded() {

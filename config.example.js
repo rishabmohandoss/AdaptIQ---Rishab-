@@ -6,7 +6,10 @@
 // For a real production deployment, leave this empty and route Claude calls
 // through a server proxy (e.g. a Firebase Cloud Function) that holds the key.
 window.ADAPTIQ_CONFIG = {
+  clerkPublishableKey: "",
   claudeApiKey: "",
+  // Enable after the team approves the reflection wording.
+  showReviewedReflectionMessages: false,
 };
 
 window.AdaptIQPaceConfig = {
