@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from backend.sentiment_tracker import analyze_answer_moments, analyze_session
+from backend.sentiment_tracker import SessionValidationError, analyze_answer_moments, analyze_session
 
 
 def answer(answer_id, start, end, *segments):
@@ -19,6 +19,14 @@ def answer(answer_id, start, end, *segments):
 
 
 class AnswerMomentsTest(unittest.TestCase):
+    def test_dashboard_analysis_rejects_fields_outside_the_input_contract(self):
+        for field in ("audio", "video", "transcript"):
+            with self.subTest(field=field):
+                sample = answer("1", 0, 5000)
+                sample[field] = "synthetic payload"
+                with self.assertRaisesRegex(SessionValidationError, "outside the version 1 contract"):
+                    analyze_session(sample)
+
     def test_dashboard_response_combines_checks_without_transcript_text(self):
         summary = analyze_session([
             answer("1", 0, 15000, (100, 500, "Private transcript.")),
@@ -47,7 +55,7 @@ class AnswerMomentsTest(unittest.TestCase):
             [
                 "You spoke faster in this part of your answer than your typical pace in this interview.",
                 "There was a pause between parts of your answer.",
-                "You may have started your answer again here.",
+                "You may have restarted a sentence here.",
             ],
         )
         self.assertTrue(all(item["suggestion"] for item in summary["findings"]))

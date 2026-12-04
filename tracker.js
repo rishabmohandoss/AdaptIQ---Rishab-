@@ -30,7 +30,7 @@ window.AdaptIQ_Tracker = (() => {
   // ============================================================
   // STORE (localStorage)
   // ============================================================
-  function currentUid() { return window.AdaptIQ_Auth?.auth?.currentUser?.uid || 'guest'; }
+  function currentUid() { return window.AdaptIQ_Auth?.user?.id || 'guest'; }
   function storageKey() { return `adaptiq_tracker_apps::${currentUid()}`; }
 
   function loadApps() {
@@ -310,5 +310,11 @@ window.AdaptIQ_Tracker = (() => {
     });
   }
 
-  return { init };
+  function refreshAccount() {
+    if (!state.wired) return;
+    closeModal();
+    init();
+  }
+
+  return { init, refreshAccount };
 })();

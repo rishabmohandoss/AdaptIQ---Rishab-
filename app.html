@@ -21,16 +21,10 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/meyda/dist/web/meyda.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <!-- Monaco Editor (technical-question code sandbox, Phase 9) -->
-  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-  <!-- Firebase (compat builds — work with plain scripts, no modules needed) -->
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 
   <!-- Resume text extraction: pdf.js for PDFs, mammoth for .docx -->
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -1595,6 +1589,27 @@
       color: var(--cyan); line-height: 1;
     }
     .summary-grade-label { font-size: 9px; letter-spacing: 0.15em; color: var(--text-secondary); margin-top: 4px; }
+    .summary-analytics-json {
+      margin-top: 16px;
+    }
+    .summary-analytics-json summary {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .summary-analytics-json pre {
+      margin: 8px 0 0;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
 
     .summary-grid {
       display: grid; grid-template-columns: repeat(4, 1fr);
@@ -2781,7 +2796,7 @@
               <div class="landing-account-header-avatar" id="account-avatar-lg">G</div>
               <div>
                 <div class="landing-account-name" id="account-name">Guest</div>
-                <div class="landing-account-sub" id="account-sub">Not signed in</div>
+                <div class="landing-account-sub" id="account-sub">Checking sign-in…</div>
               </div>
             </div>
             <div class="landing-account-divider"></div>
@@ -2790,7 +2805,8 @@
             </button>
             <button class="landing-account-item" type="button" id="open-settings-btn">Settings</button>
             <div class="landing-account-divider"></div>
-            <button class="landing-account-item" type="button" id="account-auth-btn">Sign In with Google</button>
+            <button class="landing-account-item" type="button" id="account-auth-btn" disabled>Sign In</button>
+            <div class="landing-account-sub" id="account-auth-status" role="status"></div>
           </div>
         </div>
       </div>
@@ -3023,92 +3039,10 @@ Clarity</div>
           }
         });
 
-        // ── Firebase Google Sign-In ──
-        // Paste your config from Firebase Console → Project settings → General → Your apps
-        const firebaseConfig = {
-          apiKey: "AIzaSyCH4je7IuR-cARtb8BKI24h1gchxheiHYg",
-          authDomain: "adaptiq-fa584.firebaseapp.com",
-          projectId: "adaptiq-fa584",
-          storageBucket: "adaptiq-fa584.firebasestorage.app",
-          messagingSenderId: "418982090683",
-          appId: "1:418982090683:web:0b029dcaab9b41ad98969e",
-          measurementId: "G-JX5CPG088L"
-        };
-
-        (() => {
-          const authBtn   = document.getElementById('account-auth-btn');
-          const nameEl    = document.getElementById('account-name');
-          const subEl     = document.getElementById('account-sub');
-          const btnLabel  = document.getElementById('account-btn-label');
-          const avatarSm  = document.getElementById('account-avatar-sm');
-          const avatarLg  = document.getElementById('account-avatar-lg');
-
-          if (firebaseConfig.apiKey.startsWith('PASTE_')) {
-            authBtn.addEventListener('click', () => {
-              subEl.textContent = 'Add Firebase config first';
-            });
-            return;
-          }
-
-          firebase.initializeApp(firebaseConfig);
-          const auth = firebase.auth();
-          const localSignIn = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-          window.AdaptIQ_Auth = { auth, app: firebase.app() };
-
-          function setAvatar(el, user) {
-            if (user?.photoURL) {
-              el.textContent = '';
-              el.style.backgroundImage = `url(${user.photoURL})`;
-              el.style.backgroundSize = 'cover';
-            } else {
-              el.style.backgroundImage = '';
-              el.textContent = (user?.displayName || 'G')[0].toUpperCase();
-            }
-          }
-
-          auth.onAuthStateChanged((user) => {
-            if (user) {
-              nameEl.textContent    = user.displayName || user.email;
-              subEl.textContent     = user.email;
-              btnLabel.textContent  = (user.displayName || 'Profile').split(' ')[0];
-              authBtn.textContent   = 'Sign Out';
-            } else {
-              nameEl.textContent    = 'Guest';
-              subEl.textContent     = 'Not signed in';
-              btnLabel.textContent  = 'Profile';
-              authBtn.textContent   = 'Sign In with Google';
-            }
-            setAvatar(avatarSm, user);
-            setAvatar(avatarLg, user);
-          });
-
-          auth.getRedirectResult().catch((err) => {
-            console.warn('[Auth] Redirect sign-in failed:', err);
-            subEl.textContent = 'Sign-in failed — see console';
-          });
-
-          authBtn.addEventListener('click', async () => {
-            if (auth.currentUser) {
-              await auth.signOut();
-              return;
-            }
-            try {
-              const provider = new firebase.auth.GoogleAuthProvider();
-              if (localSignIn) await auth.signInWithPopup(provider);
-              else await auth.signInWithRedirect(provider);
-            } catch (err) {
-              console.warn('[Auth] Sign-in failed:', err);
-              subEl.textContent = err.code === 'auth/unauthorized-domain'
-                ? 'This host is not authorized in Firebase'
-                : 'Google sign-in failed — see console';
-            }
-          });
-
-          document.getElementById('tracker-nav-btn')?.addEventListener('click', () => {
-            window.AdaptIQ_UI.showScreen('platform');
-            window.AdaptIQ_Platform?.init();
-          });
-        })();
+        document.getElementById('tracker-nav-btn')?.addEventListener('click', () => {
+          window.AdaptIQ_UI.showScreen('platform');
+          window.AdaptIQ_Platform?.init();
+        });
       </script>
     </div>
   </div>
@@ -3923,6 +3857,10 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
         <h2 id="summary-pace-title" class="panel-section-label" style="border: none; padding: 0; margin: 0 0 12px;">Speaking pace and pauses</h2>
         <p id="summary-pace-status"></p>
         <ul id="summary-pace-findings" hidden></ul>
+        <details class="summary-analytics-json" id="summary-analytics-json" hidden>
+          <summary>View analytics JSON</summary>
+          <pre><code id="summary-analytics-json-content"></code></pre>
+        </details>
       </section>
 
       <div style="margin-top: 24px; padding: 20px; background: var(--bg-card); border-radius: var(--radius); border: 1px solid var(--border);">
@@ -5849,5 +5787,6 @@ window.BrainManager = {
       });
     })();
   </script>
+  <script src="auth.js"></script>
 </body>
 </html>

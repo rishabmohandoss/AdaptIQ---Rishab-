@@ -277,13 +277,30 @@ window.AdaptIQ_UI = (() => {
   // CODE SANDBOX (technical questions — Monaco editor, Phase 9)
   // ============================================================
   let monacoEditorInstance = null;
+  let monacoLoader = null;
 
   // Loaded lazily on first open — Monaco is heavy and most sessions never
   // hit a technical question.
-  function initMonacoEditor() {
-    if (monacoEditorInstance || typeof require === 'undefined' || !require.config) return;
+  async function initMonacoEditor() {
+    if (monacoEditorInstance || monacoLoader) return;
+    const vsPath = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs';
+    // Clerk's browser bundle must initialize before Monaco registers AMD globals.
+    monacoLoader = Promise.resolve(window.AdaptIQAuthReady).then(() => new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `${vsPath}/loader.js`;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Could not load Monaco'));
+      document.head.appendChild(script);
+    }));
+    try {
+      await monacoLoader;
+    } catch (error) {
+      monacoLoader = null;
+      console.warn('[Code Sandbox] Editor unavailable:', error);
+      return;
+    }
 
-    require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
+    require.config({ paths: { vs: vsPath } });
     require(['vs/editor/editor.main'], () => {
       const container = document.getElementById('monaco-editor-container');
       if (!container || monacoEditorInstance) return;
@@ -299,6 +316,9 @@ window.AdaptIQ_UI = (() => {
       document.getElementById('code-language-select')?.addEventListener('change', (e) => {
         monaco.editor.setModelLanguage(monacoEditorInstance.getModel(), e.target.value);
       });
+    }, error => {
+      monacoLoader = null;
+      console.warn('[Code Sandbox] Editor unavailable:', error);
     });
   }
 
@@ -1042,6 +1062,14 @@ window.AdaptIQ_UI = (() => {
   // SESSION SUMMARY
   // ============================================================
   function renderSpeakingPace(summary) {
+    const jsonDetails = document.getElementById('summary-analytics-json');
+    const jsonContent = document.getElementById('summary-analytics-json-content');
+    if (jsonDetails && jsonContent) {
+      jsonDetails.open = false;
+      jsonDetails.hidden = !summary;
+      jsonContent.textContent = summary ? JSON.stringify(summary, null, 2) : '';
+    }
+
     const status = document.getElementById('summary-pace-status');
     const list = document.getElementById('summary-pace-findings');
     if (!status || !list) return;
@@ -1057,6 +1085,7 @@ window.AdaptIQ_UI = (() => {
         ? 'Your pace changed in parts of this interview.'
         : 'Your pace was fairly steady in the parts we could measure.';
     const pauseTiming = Object.values(summary.pauseTimingByAnswer ?? {});
+    const showReviewedReflection = window.ADAPTIQ_CONFIG?.showReviewedReflectionMessages === true;
     const pauseStatus = pauseTiming.includes('available')
       ? summary.findings.some(finding => finding.kind === 'pause')
         ? 'A pause is a normal part of speaking. The notes below point out longer gaps you can review.'
@@ -1076,7 +1105,9 @@ window.AdaptIQ_UI = (() => {
       const seconds = Math.floor(finding.startMs / 1000);
       const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
       let note;
-      if (finding.kind === 'pace') {
+      if (showReviewedReflection && finding.message) {
+        note = [finding.message, finding.suggestion].filter(Boolean).join(' ');
+      } else if (finding.kind === 'pace') {
         note = finding.wpm > finding.baselineWpm
           ? 'You spoke faster here than in the rest of this interview. Try taking a breath between ideas.'
           : 'You spoke more slowly here than in the rest of this interview. Try saying the main point first, then adding one detail.';
@@ -1088,7 +1119,7 @@ window.AdaptIQ_UI = (() => {
           ? `There were ${pauses.length} long pauses in this answer. Try outlining two key points before you begin.`
           : `You paused for about ${duration} seconds in this answer.`;
       } else if (finding.kind === 'possible_restart') {
-        note = 'You may have started your answer over here. It’s okay to take a moment and try again.';
+        note = 'You may have restarted a sentence here. It’s okay to take a moment and try again.';
       } else {
         continue;
       }
