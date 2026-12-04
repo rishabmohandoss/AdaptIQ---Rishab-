@@ -1,6 +1,25 @@
 /* Browser-local speech feedback from recognition events. */
 const RESTART_CUE = /(?:^|[.!?]\s+)\s*(?:(?:actually|sorry)[,\s]+)?(?:let\s+me\s+(?:start\s+(?:again|over)|restart)|i(?:['’]ll|\s+will)\s+start\s+(?:again|over))\b/iu;
 
+const REFLECTION_COPY = {
+  faster: {
+    message: 'You spoke faster in this part of your answer than your typical pace in this interview.',
+    suggestion: 'If you’d like to try a different pace, you could take a brief pause between your main points.',
+  },
+  slower: {
+    message: 'You spoke more slowly in this part of your answer than your typical pace in this interview.',
+    suggestion: 'You could reflect on whether that pace gave you time to explain your point the way you wanted.',
+  },
+  pause: {
+    message: 'There was a pause between parts of your answer.',
+    suggestion: 'If you’d like, think about whether the pause gave you time to gather your thoughts.',
+  },
+  possible_restart: {
+    message: 'You may have started your answer again here.',
+    suggestion: 'If you’d like, think about what you wanted to express when you started again.',
+  },
+};
+
 function createSpeakingPace({
   windowMs = 15000, threshold = 0.25, minWindows = 3, minConfidence = 0.6,
   pauseThresholdMs = 3000,
@@ -163,9 +182,10 @@ function createSpeakingPace({
       else if (answer) saveEpisode(offset());
     },
     interrupt,
-    finish() {
+    finish(endTime = now()) {
       if (!observations) return null;
-      closeAnswer(offset());
+      const endMs = Math.max(answer?.startMs ?? 0, Math.round(endTime - origin));
+      closeAnswer(endMs);
       const ordered = observations.map(window => window.wpm).sort((a, b) => a - b);
       const middle = Math.floor(ordered.length / 2);
       const baselineWpm = ordered.length % 2 ? ordered[middle] :
@@ -184,7 +204,14 @@ function createSpeakingPace({
         item.paceStatus = reliable && measuredAnswers.has(item.answerId) ? 'ok' : 'not enough data';
       }
       const checks = answers.flatMap(item => [item.paceStatus, item.pauseStatus, item.restartStatus]);
-      const findings = [...paceFindings, ...moments].sort((a, b) => a.startMs - b.startMs);
+      const findings = [...paceFindings, ...moments.filter(moment => moment.endMs <= endMs)]
+        .sort((a, b) => a.startMs - b.startMs)
+        .map(finding => {
+          const pattern = finding.kind === 'pace'
+            ? (finding.relativeChange > 0 ? 'faster' : 'slower')
+            : finding.kind;
+          return { ...finding, ...REFLECTION_COPY[pattern] };
+        });
       const summary = {
         version: 1, sessionId, status: reliable ? 'ok' : 'not enough data',
         analysisStatus: checks.every(check => check === 'ok') ? 'ok' :

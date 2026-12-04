@@ -81,6 +81,7 @@ The browser passes the response object as `paceSummary` on the `session:end` eve
 | `baselineWpm` | Median session pace across eligible windows, or `null` when unavailable. |
 | `paceMeasurements` | All eligible pace windows, including those within the threshold. `wpm` is words per minute of elapsed window time. `relativeChange` is `(wpm - baselineWpm) / baselineWpm`, or `null` when the baseline is unavailable. A value of `0.6` means 60% above baseline. |
 | `findings` | Timeline highlights ordered by start time. `kind` is `pace`, `pause`, or `possible_restart`. Pace highlights include their comparison. The other highlights include a short `reason`. |
+| `findings[].message`, `findings[].suggestion` | Draft student-facing observation and optional reflection prompt. See the wording review below before displaying these fields. |
 | `pauseTimingByAnswer` | Existing lookup retained for the interview review. Values are `available` or `unavailable`. |
 
 All `startMs` and `endMs` values are offsets from session start. To display an empty state, filter `findings` by answer and kind. An evaluated check with an empty list can display “No moments detected.” A check with `not enough data` can display “Not enough data.” For example, the second answer below can show its length even though its speech checks lack evidence. The response contains derived measurements, timings, and coaching reasons. Audio, video, and transcript text are excluded.
@@ -114,19 +115,36 @@ All `startMs` and `endMs` values are offsets from session start. To display an e
   "findings": [
     {
       "kind": "pause", "questionId": "0", "answerId": "1", "startMs": 5000, "endMs": 8500,
-      "reason": "Gap between timed speech segments reached the pause threshold."
+      "reason": "Gap between timed speech segments reached the pause threshold.",
+      "message": "There was a pause between parts of your answer.",
+      "suggestion": "If you’d like, think about whether the pause gave you time to gather your thoughts."
     },
     {
       "kind": "possible_restart", "questionId": "0", "answerId": "1", "startMs": 8500, "endMs": 14000,
-      "reason": "Transcript contains an explicit start-over phrase."
+      "reason": "Transcript contains an explicit start-over phrase.",
+      "message": "You may have started your answer again here.",
+      "suggestion": "If you’d like, think about what you wanted to express when you started again."
     },
     {
       "kind": "pace", "questionId": "0", "answerId": "1", "startMs": 30000, "endMs": 45000,
-      "wpm": 160, "baselineWpm": 100, "relativeChange": 0.6
+      "wpm": 160, "baselineWpm": 100, "relativeChange": 0.6,
+      "message": "You spoke faster in this part of your answer than your typical pace in this interview.",
+      "suggestion": "If you’d like to try a different pace, you could take a brief pause between your main points."
     }
   ]
 }
 ```
+
+## Student reflection wording for team review
+
+The wording below is pending team review. Review all four rows before wiring these fields into the dashboard. Check that the observation matches the evidence, the suggestion feels optional, and the wording leaves room for different communication styles. The student can use the observation on its own.
+
+| Pattern | Observation | Optional suggestion |
+| --- | --- | --- |
+| Pace above session baseline | You spoke faster in this part of your answer than your typical pace in this interview. | If you’d like to try a different pace, you could take a brief pause between your main points. |
+| Pace below session baseline | You spoke more slowly in this part of your answer than your typical pace in this interview. | You could reflect on whether that pace gave you time to explain your point the way you wanted. |
+| Pause between speech segments | There was a pause between parts of your answer. | If you’d like, think about whether the pause gave you time to gather your thoughts. |
+| Possible restart | You may have started your answer again here. | If you’d like, think about what you wanted to express when you started again. |
 
 ## Access and deletion
 

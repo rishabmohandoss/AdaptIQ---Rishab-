@@ -42,6 +42,15 @@ class AnswerMomentsTest(unittest.TestCase):
         self.assertEqual(missing["restartStatus"], "not enough data")
         self.assertNotIn("Private transcript", json.dumps(summary, allow_nan=False))
         self.assertNotIn("Let me start again", json.dumps(summary, allow_nan=False))
+        self.assertEqual(
+            [item["message"] for item in summary["findings"]],
+            [
+                "You spoke faster in this part of your answer than your typical pace in this interview.",
+                "There was a pause between parts of your answer.",
+                "You may have started your answer again here.",
+            ],
+        )
+        self.assertTrue(all(item["suggestion"] for item in summary["findings"]))
 
     def test_only_bracketed_gaps_count_and_overlapping_speech_extends_the_bound(self):
         answers = [
