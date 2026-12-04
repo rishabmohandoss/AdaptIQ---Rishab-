@@ -338,7 +338,7 @@ test('interview speech feedback keeps timed findings within an answer', () => {
   ]);
   assert(summary.findings.every(finding => finding.reason));
   assert.strictEqual(summary.findings[0].message, 'There was a pause between parts of your answer.');
-  assert.strictEqual(summary.findings[1].message, 'You may have started your answer again here.');
+  assert.strictEqual(summary.findings[1].message, 'You may have restarted a sentence here.');
   assert(summary.findings.every(finding => finding.suggestion));
 });
 
@@ -347,13 +347,21 @@ test('interview review describes faster and slower speech, repeated pauses, and 
   const render = ui.match(/function renderSpeakingPace\(summary\) \{[\s\S]*?\n  \}/);
   assert(render, 'speech feedback renderer not found');
   const status = {};
+  const jsonDetails = {};
+  const jsonContent = {};
   const list = {
     replaceChildren() { this.items = []; },
     append(item) { this.items.push(item.textContent); },
   };
   const sandbox = {
+    window: {},
     document: {
-      getElementById: id => id === 'summary-pace-status' ? status : list,
+      getElementById: id => ({
+        'summary-pace-status': status,
+        'summary-pace-findings': list,
+        'summary-analytics-json': jsonDetails,
+        'summary-analytics-json-content': jsonContent,
+      })[id],
       createElement: () => ({}),
     },
   };
@@ -375,10 +383,25 @@ test('interview review describes faster and slower speech, repeated pauses, and 
   assert.match(list.items[0], /spoke faster/);
   assert.match(list.items[1], /spoke more slowly/);
   assert.match(list.items[2], /2 long pauses/);
-  assert.match(list.items[3], /may have started your answer over/);
-  sandbox.renderSpeakingPace({ status: 'not enough data', findings: [] });
+  assert.match(list.items[3], /may have restarted a sentence/);
+  sandbox.window.ADAPTIQ_CONFIG = { showReviewedReflectionMessages: true };
+  sandbox.renderSpeakingPace({
+    status: 'ok',
+    findings: [{ ...finding, kind: 'possible_restart', message: 'A possible sentence restart.', suggestion: 'Reflect if you’d like.' }],
+  });
+  assert.match(list.items[0], /A possible sentence restart\. Reflect if you’d like\./);
+  const incomplete = { sessionId: 'session', status: 'not enough data', findings: [] };
+  sandbox.renderSpeakingPace(incomplete);
   assert(list.hidden);
   assert.match(status.textContent, /couldn’t measure/);
+  assert.equal(jsonDetails.hidden, false);
+  assert.equal(jsonDetails.open, false);
+  assert.deepStrictEqual(JSON.parse(jsonContent.textContent), incomplete);
+  jsonDetails.open = true;
+  sandbox.renderSpeakingPace(null);
+  assert(jsonDetails.hidden);
+  assert.equal(jsonDetails.open, false);
+  assert.equal(jsonContent.textContent, '');
 });
 
 test('interview speech feedback retains faster and slower pace findings', () => {
@@ -448,6 +471,7 @@ test('practice speech counts final results, respects mute, and flushes the last 
       recognitionEnded() {},
     },
     Meyda: { createMeydaAnalyzer() {} },
+    console: { warn() {} },
     setTimeout, clearTimeout,
   };
   vm.runInNewContext(source[0], sandbox);
@@ -469,6 +493,41 @@ test('practice speech counts final results, respects mute, and flushes the last 
   assert.strictEqual(starts, 2);
   assert.strictEqual(audio.getTranscript(), 'practice words last words');
   assert.deepStrictEqual(paceResults, ['practice words', 'last words']);
+  audio.startSpeech();
+  recognizer.onerror({ error: 'no-speech' });
+  recognizer.onend();
+  assert.strictEqual(starts, 4, 'listening resumes after a silence timeout');
+  recognizer.onerror({ error: 'not-allowed' });
+  recognizer.onend();
+  result('ignored after denial', true);
+  assert.strictEqual(starts, 4, 'permission failure does not retry automatically');
+  assert.match(status.textContent, /needs microphone permission/);
+  assert.strictEqual(audio.getTranscript(), 'practice words last words');
+
+  const unsupported = { ...sandbox, window: { AudioContext: sandbox.window.AudioContext } };
+  vm.runInNewContext(source[0], unsupported);
+  const unsupportedAudio = unsupported.window.AudioEngine;
+  unsupportedAudio.init({ getAudioTracks: () => [{ ...microphone }] });
+  unsupportedAudio.startSpeech();
+  assert.match(status.textContent, /does not support speech recognition/);
+});
+
+test('speech results keep the button-click end time and exclude captured text', () => {
+  let now = 1000;
+  const tracker = createSpeakingPace({ now: () => now });
+  tracker.start('session', 'q1');
+  now = 2000;
+  tracker.speechStart();
+  now = 3000;
+  tracker.speechEnd();
+  const endTime = 4000;
+  now = 4500;
+  tracker.finalResult('Let me start again. Private sample words.', 0.9);
+  const summary = tracker.finish(endTime);
+  assert.strictEqual(summary.answers[0].answerLengthMs, 3000);
+  assert.strictEqual(summary.answers[0].restartStatus, 'ok');
+  assert.strictEqual(summary.findings[0].kind, 'possible_restart');
+  assert.doesNotMatch(JSON.stringify(summary), /Private sample words/);
 });
 
 console.log(`\n${'─'.repeat(50)}\n${passed} passed, ${failed} failed\n`);

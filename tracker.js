@@ -3,7 +3,7 @@
  * Owns: CRUD for the Application Tracker section (backed by localStorage
  * for now — same function shapes as a future Firestore-backed version, so
  * only loadApps()/saveApps() need to change if this migrates to the cloud).
- * Depends on: window.AdaptIQ_Auth (optional, for Clerk user-scoping the store key).
+ * Depends on: window.AdaptIQ_Auth (optional, for uid-scoping the store key).
  */
 
 window.AdaptIQ_Tracker = (() => {
@@ -30,14 +30,19 @@ window.AdaptIQ_Tracker = (() => {
   // ============================================================
   // STORE (localStorage)
   // ============================================================
-  function currentUid() { return window.AdaptIQ_Auth?.currentUser?.id || 'guest'; }
+  function currentUid() { return window.AdaptIQ_Auth?.user?.id || 'guest'; }
   function storageKey() {
     const uid = currentUid();
     return uid === 'guest' ? 'adaptiq_tracker_apps::guest' : `adaptiq_tracker_apps::clerk::${uid}`;
   }
 
   function loadApps() {
-    try { return JSON.parse(localStorage.getItem(storageKey()) || '[]'); }
+    try {
+      const uid = currentUid();
+      const stored = localStorage.getItem(storageKey());
+      const earlier = uid === 'guest' ? null : localStorage.getItem(`adaptiq_tracker_apps::${uid}`);
+      return JSON.parse(stored ?? earlier ?? '[]');
+    }
     catch (e) { console.warn('[Tracker] Corrupt local data, resetting:', e); return []; }
   }
   function saveApps(apps) {
@@ -313,5 +318,11 @@ window.AdaptIQ_Tracker = (() => {
     });
   }
 
-  return { init };
+  function refreshAccount() {
+    if (!state.wired) return;
+    closeModal();
+    init();
+  }
+
+  return { init, refreshAccount };
 })();

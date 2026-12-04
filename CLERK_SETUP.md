@@ -31,7 +31,9 @@ CLERK_SECRET_KEY=your_secret_key
 
 The `.env` file must remain excluded from Git.
 
-The browser app also needs the Clerk **publishable** key. Copy
+The browser app also needs the Clerk **publishable** key. The local preview
+server (`python -B local_server.py` from the repository root) reads it from
+the process environment or the root `.env`. You can also copy
 `config.example.js` to `config.js` in the repository root and set:
 
 ```js

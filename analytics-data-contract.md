@@ -62,7 +62,7 @@ The interview page computes and shows this feedback in the browser. Set `window.
 
 `backend.sentiment_tracker.analyze_answer_moments` accepts the same inputs as `prepare_sessions` and returns version 1 summaries keyed by session ID. Its `pause_threshold_ms` defaults to 3000 ms. It flags gaps at or above that threshold between timed transcript segments from the same answer and accounts for overlapping segments. Leading and trailing gaps and time between answers are excluded. Each answer's `pauseTimingByAnswer` entry is `unavailable` when fewer than two timed segments are supplied. Producers should supply `[]` when segment timing is unavailable. Aggregate speech windows do not locate individual pauses.
 
-The provisional restart rule matches explicit start-over phrases at the start of a segment or sentence, such as “Let me start again,” “Let me restart,” and “I'll start over,” with an optional “actually” or “sorry” lead-in. Each match is a `possible_restart` finding timestamped to its containing segment. Both `pause` and `possible_restart` findings include a `reason` and use the shared finding IDs and time bounds.
+A possible restart is a moment when someone appears to begin a sentence again. The detector looks within a timed transcript result for at least two opening words repeated after an interruption marker (a dash or ellipsis), or three opening words repeated without punctuation and followed by more speech. Standalone start-over phrases such as “Let me start again” also count as evidence. A phrase followed by additional words in the same clause, such as “Let me start again was the phrase I practiced,” is excluded. The finding covers the containing segment because word-level timing is unavailable. Both `pause` and `possible_restart` findings include a `reason` and use the shared finding IDs and time bounds.
 
 The browser applies the same cue rule and uses completed speech-recognition episodes as timing evidence. A recognition interruption or question change breaks continuity for pause detection. The interview review shows the speech feedback when the candidate ends the session. Set `window.AdaptIQPaceConfig.pauseThresholdMs` in `config.js` to change the browser's default of 3000 ms.
 
@@ -122,8 +122,8 @@ All `startMs` and `endMs` values are offsets from session start. To display an e
     {
       "kind": "possible_restart", "questionId": "0", "answerId": "1", "startMs": 8500, "endMs": 14000,
       "reason": "Transcript contains an explicit start-over phrase.",
-      "message": "You may have started your answer again here.",
-      "suggestion": "If you’d like, think about what you wanted to express when you started again."
+      "message": "You may have restarted a sentence here.",
+      "suggestion": "If you’d like, reflect on whether beginning the sentence again helped you express your point."
     },
     {
       "kind": "pace", "questionId": "0", "answerId": "1", "startMs": 30000, "endMs": 45000,
@@ -137,14 +137,52 @@ All `startMs` and `endMs` values are offsets from session start. To display an e
 
 ## Student reflection wording for team review
 
-The wording below is pending team review. Review all four rows before wiring these fields into the dashboard. Check that the observation matches the evidence, the suggestion feels optional, and the wording leaves room for different communication styles. The student can use the observation on its own.
+The wording below is pending team review. Check that each observation matches the evidence, the suggestion feels optional, and the wording leaves room for different communication styles. Once the team approves, set `window.ADAPTIQ_CONFIG.showReviewedReflectionMessages` to `true` in `config.js` to display the JSON messages and suggestions in the coaching panel. The student can use the observation on its own.
 
 | Pattern | Observation | Optional suggestion |
 | --- | --- | --- |
 | Pace above session baseline | You spoke faster in this part of your answer than your typical pace in this interview. | If you’d like to try a different pace, you could take a brief pause between your main points. |
 | Pace below session baseline | You spoke more slowly in this part of your answer than your typical pace in this interview. | You could reflect on whether that pace gave you time to explain your point the way you wanted. |
 | Pause between speech segments | There was a pause between parts of your answer. | If you’d like, think about whether the pause gave you time to gather your thoughts. |
-| Possible restart | You may have started your answer again here. | If you’d like, think about what you wanted to express when you started again. |
+| Possible restart | You may have restarted a sentence here. | If you’d like, reflect on whether beginning the sentence again helped you express your point. |
+
+## Synthetic speech analytics validation
+
+The Python `analyze_session` module was evaluated with its default settings against seven synthetic sessions and an empty input. The [validation suite](tests/test_speech_validation.py) contains the interview inputs and manual labels. The labels cover pace above and below the session median, pauses of at least 3 seconds, and plausible restarts. The fixture authors specified word counts, segment timing, and restart intent directly. No interview recordings or participant data were used.
+
+### Matching rule
+
+A detection matches a label when the session ID, answer ID, and pattern agree and each timestamp differs from the label by at most **250 ms**, inclusive. Pace direction must also agree. The tolerance accommodates small differences in manual boundary placement. The two approximate annotations in the mixed-pattern session differ by 100 ms at each edge. Each detection and label can match once. An unmatched label is a missed moment. An unmatched detection is a false alarm. Precision is correct detections divided by all detections. Recall is correct detections divided by all labels.
+
+### Results
+
+The **proposed screening target**, pending team agreement, is at least **90% precision and 90% recall for each pattern**, plus zero findings in the steady, short, empty, and missing-timing cases. The percentages below describe this fixture set.
+
+| Pattern | Correct | Missed | False alarms | Precision | Recall | Meets proposed target |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Faster pace | 1 | 0 | 0 | 100% | 100% | Yes |
+| Slower pace | 1 | 0 | 0 | 100% | 100% | Yes |
+| Longer pause | 2 | 0 | 0 | 100% | 100% | Yes |
+| Possible restart | 3 | 0 | 0 | 100% | 100% | Yes |
+
+- The steady answer had a constant pace and a 2.9-second gap. All checks ran and returned no findings.
+- The short answer had enough evidence to check for a restart. Pace and pause checks returned `not enough data`, and the answer returned no findings.
+- Empty input returned an empty session map. Missing transcript timing returned `not enough data` for all checks and no findings, even with aggregate word counts.
+- The 3-second pause at the detection threshold matched. The revised restart rule detected the repeated sentence opening and skipped the start-over phrase discussed as an example. The earlier phrase-only rule missed the first case and flagged the second.
+
+### Repeat the validation
+
+From the repository root, run:
+
+```powershell
+python -B -m unittest discover -s tests -p test_speech_validation.py -v
+```
+
+The suite prints counts for each pattern and lists unmatched timestamps. The test assertions check the core fixtures and the empty and unavailable states. The proposed precision and recall targets are evaluated from the report, so a green test run can still show a target miss.
+
+Run `node --test tests/speech-parity.test.js` to compare complete browser and Python summaries for equivalent timed inputs. The fixtures cover pace direction, pause timing, repeated sentence openings, a mentioned cue, and missing evidence.
+
+The small sample gives a regression check for known cases. The revised restart rule was checked against the same fixtures that guided the change. Supplied timing and word counts bypass microphone capture and speech recognition, so the scores do not measure recognition errors, overlapping speakers, or real interview variation. The restart heuristic focuses on English openings within a single transcript result. It can miss restarts split across results or rephrased without repeated words, and it may flag deliberate repetition. Before adopting release targets, the team still needs to agree on the thresholds and evaluate a larger independently labeled set of synthetic or approved interviews.
 
 ## Access and deletion
 

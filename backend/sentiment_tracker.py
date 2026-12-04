@@ -28,16 +28,32 @@ _REFLECTION_COPY = {
         "If you’d like, think about whether the pause gave you time to gather your thoughts.",
     ),
     "possible_restart": (
-        "You may have started your answer again here.",
-        "If you’d like, think about what you wanted to express when you started again.",
+        "You may have restarted a sentence here.",
+        "If you’d like, reflect on whether beginning the sentence again helped you express your point.",
     ),
 }
 _RESTART_CUE = re.compile(
-    r"(?:^|[.!?]\s+)\s*(?:(?:actually|sorry)[,\s]+)?"
-    r"(?:let\s+me\s+(?:start\s+(?:again|over)|restart)"
-    r"|i(?:['’]ll|\s+will)\s+start\s+(?:again|over))\b",
-    re.IGNORECASE,
+    r"(?:^|[.!?] ) *(?:(?:actually|sorry)[, ]+)?"
+    r"(?:let me (?:start (?:again|over)|restart)|i(?:['’]ll| will) start (?:again|over)) *(?:[.!?]|$)",
+    re.IGNORECASE | re.ASCII,
 )
+_INTERRUPTED_OPENING = re.compile(
+    r"(?:^|[.!?] ) *([a-z]+ [a-z]+)(?: [a-z]+)* *(?:—|–|--|…|\.{3}) *\1\b",
+    re.IGNORECASE | re.ASCII,
+)
+_REPEATED_OPENING = re.compile(
+    r"(?:^|[.!?] ) *([a-z]+ [a-z]+ [a-z]+)(?: [a-z]+)*? \1 [a-z]+",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def _restart_reason(text):
+    normalized = " ".join(text.split())
+    if _INTERRUPTED_OPENING.search(normalized) or _REPEATED_OPENING.search(normalized):
+        return "The opening words of a sentence were repeated."
+    if _RESTART_CUE.search(normalized):
+        return "Transcript contains an explicit start-over phrase."
+    return None
 
 
 # checks that all fiels have data and there are no extra fields. if there is, returns an error w/ a path to file
@@ -322,13 +338,14 @@ def _analyze_answer_moments(sessions, pause_threshold_ms):
                     })
                 speech_end = end if speech_end is None else max(speech_end, end)
 
-                if _RESTART_CUE.search(segment["text"]):
+                reason = _restart_reason(segment["text"])
+                if reason:
                     findings.append({
                         **identity,
                         "startMs": start,
                         "endMs": end,
                         "kind": "possible_restart",
-                        "reason": "Transcript contains an explicit start-over phrase.",
+                        "reason": reason,
                     })
 
         summaries[session_id] = {
