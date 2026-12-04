@@ -12,6 +12,7 @@
       "backend/**",
       "*.md",
       "demo/**",
+      "backend/**",
       "frontend/**",
       "integration/**",
       "perception/**",

@@ -81,6 +81,7 @@ Use these browser checks for hardware and services outside the automated suites:
 | --- | --- |
 | `index.html` | Site entry page |
 | `app.html` | Application page |
+| `backend/` | Local Flask API and token-bucket limiter |
 | `frontend/` | Frontend components and assets |
 | `perception/` | Webcam, gaze, and audio processing |
 | `integration/` | Integration code |
