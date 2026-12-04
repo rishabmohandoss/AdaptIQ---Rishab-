@@ -31,10 +31,18 @@ window.AdaptIQ_Tracker = (() => {
   // STORE (localStorage)
   // ============================================================
   function currentUid() { return window.AdaptIQ_Auth?.user?.id || 'guest'; }
-  function storageKey() { return `adaptiq_tracker_apps::${currentUid()}`; }
+  function storageKey() {
+    const uid = currentUid();
+    return uid === 'guest' ? 'adaptiq_tracker_apps::guest' : `adaptiq_tracker_apps::clerk::${uid}`;
+  }
 
   function loadApps() {
-    try { return JSON.parse(localStorage.getItem(storageKey()) || '[]'); }
+    try {
+      const uid = currentUid();
+      const stored = localStorage.getItem(storageKey());
+      const earlier = uid === 'guest' ? null : localStorage.getItem(`adaptiq_tracker_apps::${uid}`);
+      return JSON.parse(stored ?? earlier ?? '[]');
+    }
     catch (e) { console.warn('[Tracker] Corrupt local data, resetting:', e); return []; }
   }
   function saveApps(apps) {

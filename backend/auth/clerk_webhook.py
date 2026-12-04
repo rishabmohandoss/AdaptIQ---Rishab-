@@ -2,7 +2,7 @@ import os
 import json
 from sqlalchemy.exc import SQLAlchemyError
 
-from auth.clerk_sync import sync_clerk_user
+from auth.clerk_sync import ClerkAccountLinkRequired, sync_clerk_user
 from db.connection import SessionLocal
 from flask import Blueprint, jsonify, request
 from svix.webhooks import Webhook, WebhookVerificationError
@@ -128,6 +128,13 @@ def clerk_webhook():
                 verified_email,
             )
 
+    except ClerkAccountLinkRequired:
+        return jsonify({
+            "error": {
+                "code": "ACCOUNT_LINK_REQUIRED",
+                "message": "This verified email is already linked to another account.",
+            }
+        }), 409
     except (SQLAlchemyError, ValueError):
         return jsonify({
             "error": {
