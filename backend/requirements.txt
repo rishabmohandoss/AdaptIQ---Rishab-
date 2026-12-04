@@ -1,2 +1,7 @@
 Flask>=3.1,<4
 gunicorn>=27.0.1, <28
+clerk-backend-api
+psycopg[binary]>=3,<4
+python-dotenv>=1,<2
+SQLAlchemy>=2,<3
+svix

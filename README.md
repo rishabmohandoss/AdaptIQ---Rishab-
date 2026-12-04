@@ -44,38 +44,36 @@ cd AdaptIQ-IT491
 
 ### Run the Project
 
-Start a local server:
+Start the local preview server:
 
 ```bash
-npx serve .
+python -B local_server.py
 ```
 
 Open the local URL shown in your terminal. Allow camera and microphone access when testing features that need them.
 
-Some features require additional configuration. Check with the project mentors for the approved setup and review `config.example.js`.
+The preview server reads `CLERK_PUBLISHABLE_KEY` from the environment or local `.env` file. For static hosting, set `clerkPublishableKey` in `config.js` using `config.example.js` as a template. Use the public Clerk publishable key. Keep the Clerk secret key and database credentials on the backend.
 
 Do not commit private API keys or credentials. Values included in browser JavaScript are visible to visitors.
 
-### Run the Flask API Locally
+### Verify the practice interview
 
-From the repository root, use Python 3.10 or newer. In PowerShell, run:
-
-```powershell
-python -m venv backend/.venv
-.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-.\backend\.venv\Scripts\python.exe -m flask --app backend.app run
-```
-
-The Flask development server listens on `127.0.0.1:5000`. In a second PowerShell window, check the server and send eight requests in quick succession:
+Run both suites from the repository root.
 
 ```powershell
-curl.exe -i http://127.0.0.1:5000/api/health
-1..8 | ForEach-Object { curl.exe -i http://127.0.0.1:5000/api/rate-limit-demo }
+node --test tests/*.test.js
+python -B -m unittest discover -s tests -v
 ```
 
-`/api/health` returns HTTP 200 and uses no tokens. The demo starts each client IP with five tokens, spends one per request, and refills one every two seconds up to five. After the initial burst, requests return HTTP 429 with a `Retry-After` header until another token is available. The bucket is stored in memory for a single Flask process and resets when that process restarts.
+The suites exercise guest setup, Clerk session state and sign-out with simulated responses, microphone and recognition events, question and session timing, the dashboard JSON, and detection quality on [labeled synthetic samples](analytics-data-contract.md#synthetic-speech-analytics-validation).
 
-The existing frontend still runs with `npx serve .`. To apply this limit to AI requests, move the upstream calls into a Flask route and have the browser call that route. A production deployment with multiple workers would need shared bucket state, such as Redis.
+Use these browser checks for hardware and services outside the automated suites:
+
+1. Open the homepage in a browser with speech recognition support. Choose **Practice as a Guest**, generate built-in questions, and start the interview without signing in.
+2. Allow microphone access. Speak a few sentences and confirm **Words detected** increases. Mute the microphone, speak again, and confirm the count holds. Unmute and check that the count resumes.
+3. After a pause of at least three seconds, resume speaking and try saying “Let me start again” at the start of a phrase. End the session and confirm the review shows timestamped feedback if the recognizer supplied usable speech timing.
+4. Repeat with only the microphone allowed, then repeat with microphone permission denied. Confirm the first run can recognize words and the denied run displays a permission message.
+5. Using a Clerk development instance, click **Sign In** and complete the flow with a test account. Confirm the interview Profile menu recognizes the account. Sign out there, then return to the homepage and confirm it shows a signed-out state.
 
 ## Project Structure
 

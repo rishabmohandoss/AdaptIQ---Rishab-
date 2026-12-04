@@ -1,0 +1,71 @@
+"""Serve the local interview app without serving repository credentials."""
+
+import argparse
+import io
+import json
+import os
+import re
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+
+ROOT = Path(__file__).resolve().parent
+PUBLIC_FILES = {
+    "/index.html", "/app.html", "/auth.js", "/metrics-math.js", "/platform.js",
+    "/resume-worker.js", "/speaking-pace.js", "/tracker.js", "/ui.js",
+    "/integration/test.html", "/integration/brain.js",
+    "/perception/test.html", "/perception/sensors.js",
+}
+
+
+def clerk_publishable_key():
+    key = os.environ.get("CLERK_PUBLISHABLE_KEY")
+    env_file = ROOT / ".env"
+    if not key and env_file.is_file():
+        match = re.search(
+            r"^\s*(?:export\s+)?CLERK_PUBLISHABLE_KEY\s*=\s*([^\r\n]+)",
+            env_file.read_text(encoding="utf-8-sig"),
+            re.MULTILINE,
+        )
+        key = match[1].strip().strip("'\"") if match else ""
+    return key if re.fullmatch(r"pk_(?:test|live)_[A-Za-z0-9+/=]+", key or "") else ""
+
+
+class PreviewHandler(SimpleHTTPRequestHandler):
+    def send_head(self):
+        path = unquote(urlsplit(self.path).path)
+        if path == "/config.js":
+            config_file = ROOT / "config.js"
+            config = config_file.read_text(encoding="utf-8-sig") if config_file.is_file() else ""
+            key = json.dumps(clerk_publishable_key())
+            body = (
+                f"{config}\nwindow.ADAPTIQ_CONFIG ||= {{}};\n"
+                f"window.ADAPTIQ_CONFIG.clerkPublishableKey ||= {key};\n"
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return io.BytesIO(body)
+        if path == "/":
+            self.path = "/index.html"
+        elif path not in PUBLIC_FILES:
+            self.send_error(404)
+            return None
+        return super().send_head()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    port = parser.parse_args().port
+    handler = partial(PreviewHandler, directory=str(ROOT))
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+        print(f"AdaptIQ is running at http://localhost:{port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

@@ -21,16 +21,10 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/meyda/dist/web/meyda.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <!-- Monaco Editor (technical-question code sandbox, Phase 9) -->
-  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-  <!-- Firebase (compat builds — work with plain scripts, no modules needed) -->
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 
   <!-- Resume text extraction: pdf.js for PDFs, mammoth for .docx -->
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -1550,12 +1544,13 @@
     #screen-summary {
       flex-direction: column;
       align-items: center;
-      justify-content: center;
       padding: 40px;
       overflow-y: auto;
     }
 
     .summary-card {
+      flex: none;
+      margin-block: auto;
       width: 100%;
       max-width: 760px;
       background: var(--bg-panel);
@@ -1595,6 +1590,39 @@
       color: var(--cyan); line-height: 1;
     }
     .summary-grade-label { font-size: 9px; letter-spacing: 0.15em; color: var(--text-secondary); margin-top: 4px; }
+    .summary-analytics-json {
+      margin-top: 16px;
+    }
+    .summary-feedback {
+      margin-top: 24px;
+      padding: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      line-height: 1.6;
+    }
+    .summary-feedback h2 { border: none; padding: 0; }
+    .summary-feedback p, .summary-feedback details { margin-top: 10px; }
+    .summary-feedback summary { cursor: pointer; }
+    #summary-insights { margin-top: 8px; white-space: pre-wrap; }
+    .summary-analytics-json summary {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .summary-analytics-json pre {
+      margin: 8px 0 0;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
 
     .summary-grid {
       display: grid; grid-template-columns: repeat(4, 1fr);
@@ -2284,6 +2312,11 @@
       font-size: 13px; font-weight: 500; line-height: 1.5;
       color: var(--text-primary); margin-bottom: 8px;
     }
+    #speech-recognition-status {
+      display: block;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
     .question-bar-nav {
       display: flex; gap: 8px; justify-content: flex-end; align-items: center;
     }
@@ -2776,7 +2809,7 @@
               <div class="landing-account-header-avatar" id="account-avatar-lg">G</div>
               <div>
                 <div class="landing-account-name" id="account-name">Guest</div>
-                <div class="landing-account-sub" id="account-sub">Not signed in</div>
+                <div class="landing-account-sub" id="account-sub">Checking sign-in…</div>
               </div>
             </div>
             <div class="landing-account-divider"></div>
@@ -2785,7 +2818,9 @@
             </button>
             <button class="landing-account-item" type="button" id="open-settings-btn">Settings</button>
             <div class="landing-account-divider"></div>
-            <button class="landing-account-item" type="button" id="account-auth-btn">Sign In with Google</button>
+            <button class="landing-account-item" type="button" id="account-create-btn" data-clerk-sign-up disabled>Create account</button>
+            <button class="landing-account-item" type="button" id="account-auth-btn" disabled>Sign In</button>
+            <div class="landing-account-sub" id="account-auth-status" role="status"></div>
           </div>
         </div>
       </div>
@@ -2797,7 +2832,7 @@
           <p class="landing-tagline">Adaptive Learning Intelligence</p>
 
           <div class="landing-section-label">Job Description</div>
-          <textarea id="job-description-input" class="landing-jd-input"
+          <textarea id="job-description-input" class="landing-jd-input" autocomplete="off"
                     placeholder="Paste the job description here…"></textarea>
 
           <label class="landing-resume-zone" id="resume-zone">
@@ -2842,7 +2877,7 @@ Clarity</div>
               <h3>Anxiety</h3>
             </div>
           </div>
-          <button class="weakness-continue-btn" id="weakness-continue-btn" disabled>Continue →</button>
+          <button class="weakness-continue-btn" id="weakness-continue-btn" disabled>Set Up Practice Interview →</button>
         </div>
       </div>
 
@@ -3018,93 +3053,10 @@ Clarity</div>
           }
         });
 
-        // ── Firebase Google Sign-In ──
-        // Paste your config from Firebase Console → Project settings → General → Your apps
-        const firebaseConfig = {
-          apiKey: "AIzaSyCH4je7IuR-cARtb8BKI24h1gchxheiHYg",
-          authDomain: "adaptiq-fa584.firebaseapp.com",
-          projectId: "adaptiq-fa584",
-          storageBucket: "adaptiq-fa584.firebasestorage.app",
-          messagingSenderId: "418982090683",
-          appId: "1:418982090683:web:0b029dcaab9b41ad98969e",
-          measurementId: "G-JX5CPG088L"
-        };
-
-        (() => {
-          const authBtn   = document.getElementById('account-auth-btn');
-          const nameEl    = document.getElementById('account-name');
-          const subEl     = document.getElementById('account-sub');
-          const btnLabel  = document.getElementById('account-btn-label');
-          const avatarSm  = document.getElementById('account-avatar-sm');
-          const avatarLg  = document.getElementById('account-avatar-lg');
-
-          if (firebaseConfig.apiKey.startsWith('PASTE_')) {
-            authBtn.addEventListener('click', () => {
-              subEl.textContent = 'Add Firebase config first';
-            });
-            return;
-          }
-
-          firebase.initializeApp(firebaseConfig);
-          const auth = firebase.auth();
-          window.AdaptIQ_Auth = { auth, app: firebase.app() };
-
-          function setAvatar(el, user) {
-            if (user?.photoURL) {
-              el.textContent = '';
-              el.style.backgroundImage = `url(${user.photoURL})`;
-              el.style.backgroundSize = 'cover';
-            } else {
-              el.style.backgroundImage = '';
-              el.textContent = (user?.displayName || 'G')[0].toUpperCase();
-            }
-          }
-
-          auth.onAuthStateChanged((user) => {
-            if (user) {
-              nameEl.textContent    = user.displayName || user.email;
-              subEl.textContent     = user.email;
-              btnLabel.textContent  = (user.displayName || 'Profile').split(' ')[0];
-              authBtn.textContent   = 'Sign Out';
-            } else {
-              nameEl.textContent    = 'Guest';
-              subEl.textContent     = 'Not signed in';
-              btnLabel.textContent  = 'Profile';
-              authBtn.textContent   = 'Sign In with Google';
-            }
-            setAvatar(avatarSm, user);
-            setAvatar(avatarLg, user);
-          });
-
-          // signInWithRedirect (not signInWithPopup): popup-based sign-in needs a
-          // cross-origin frame talking to the authDomain, which Safari's default
-          // third-party-storage blocking silently breaks. Redirect is a full page
-          // navigation instead, and is Firebase's recommended approach for Safari.
-          auth.getRedirectResult().catch((err) => {
-            console.warn('[Auth] Redirect sign-in failed:', err);
-            subEl.textContent = 'Sign-in failed — see console';
-          });
-
-          authBtn.addEventListener('click', async () => {
-            if (auth.currentUser) {
-              await auth.signOut();
-              return;
-            }
-            try {
-              const provider = new firebase.auth.GoogleAuthProvider();
-              await auth.signInWithRedirect(provider);
-              // Page navigates away here — getRedirectResult() above handles the return trip.
-            } catch (err) {
-              console.warn('[Auth] Sign-in failed:', err);
-              subEl.textContent = 'Sign-in failed — see console';
-            }
-          });
-
-          document.getElementById('tracker-nav-btn')?.addEventListener('click', () => {
-            window.AdaptIQ_UI.showScreen('platform');
-            window.AdaptIQ_Platform?.init();
-          });
-        })();
+        document.getElementById('tracker-nav-btn')?.addEventListener('click', () => {
+          window.AdaptIQ_UI.showScreen('platform');
+          window.AdaptIQ_Platform?.init();
+        });
       </script>
     </div>
   </div>
@@ -3336,11 +3288,11 @@ Clarity</div>
 
           <div class="landing-section-label">Job Details</div>
           <div class="setup-field-row">
-            <input id="setup-role" class="setup-input" placeholder="Role title — e.g. Data Analyst Intern">
-            <input id="setup-company" class="setup-input" placeholder="Company — e.g. Prudential">
+            <input id="setup-role" class="setup-input" autocomplete="off" placeholder="Role title — e.g. Data Analyst Intern">
+            <input id="setup-company" class="setup-input" autocomplete="off" placeholder="Company — e.g. Prudential">
           </div>
           <div style="height:12px"></div>
-          <textarea id="setup-jd" class="setup-input"
+          <textarea id="setup-jd" class="setup-input" autocomplete="off"
                     placeholder="Paste the job description here… (optional)"></textarea>
         </div>
 
@@ -3366,7 +3318,7 @@ Clarity</div>
           <p class="setup-sub">Generate, review, regenerate until it feels right</p>
 
           <div class="landing-section-label">Final Touches</div>
-          <textarea id="setup-notes" class="setup-input" style="min-height:64px"
+          <textarea id="setup-notes" class="setup-input" autocomplete="off" style="min-height:64px"
                     placeholder="Anything else? Team, tech stack, what you're nervous about…"></textarea>
           <div style="height:12px"></div>
           <div class="setup-count-row">
@@ -3488,6 +3440,10 @@ Clarity</div>
       $('setup-mode-chip').textContent = `Mode: ${selected.join(', ').toUpperCase()}`;
       const landingJd = document.getElementById('job-description-input')?.value?.trim();
       if (landingJd && !$('setup-jd').value.trim()) $('setup-jd').value = landingJd;
+      generated = [];
+      $('setup-questions').replaceChildren();
+      $('setup-start-btn').classList.remove('visible');
+      $('setup-generate-btn').textContent = 'Generate Questions';
       showStep(1);
     });
 
@@ -3585,6 +3541,7 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
         box.appendChild(el);
       });
       $('setup-start-btn').classList.add('visible');
+      $('setup-start-btn').disabled = false;
     }
 
     $('setup-generate-btn').addEventListener('click', async () => {
@@ -3628,9 +3585,9 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
     });
 
     $('setup-start-btn').addEventListener('click', () => {
-      if (generated.length && window.QuestionManager) {
-        window.QuestionManager.setQuestions(generated);
-      }
+      if (!generated.length || $('setup-start-btn').disabled) return;
+      $('setup-start-btn').disabled = true;
+      window.QuestionManager?.setQuestions(generated);
       window.AdaptIQ_UI.showScreen('dashboard');
       window.AdaptIQ_UI.startSession();
     });
@@ -3777,6 +3734,7 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
         <span class="question-bar-progress" id="question-progress">1 / 26</span>
       </div>
       <div class="question-bar-text" id="question-text">What is your name?</div>
+      <small id="speech-recognition-status" role="status"></small>
       <div class="question-bar-nav">
         <div class="layout-toggle" id="layout-toggle" role="group" aria-label="Resize layout">
           <button class="layout-toggle-btn active" data-layout="split" title="Split view">Split</button>
@@ -3914,12 +3872,26 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
 
       <div class="h-rule"></div>
 
-      <div style="margin-top: 24px; padding: 20px; background: var(--bg-card); border-radius: var(--radius); border: 1px solid var(--border);">
-        <div class="panel-section-label" style="border: none; padding: 0; margin-bottom: 12px;">AI Insights</div>
-        <div id="summary-insights" style="font-size: 13px; line-height: 1.8; color: var(--text-secondary);">
-          Analysis complete. Review the metrics above for detailed performance breakdown.
-        </div>
-      </div>
+      <section aria-labelledby="summary-pace-title" style="margin-top: 24px; padding: 20px; background: var(--bg-card); border-radius: var(--radius); border: 1px solid var(--border);">
+        <h2 id="summary-pace-title" class="panel-section-label" style="border: none; padding: 0; margin: 0 0 12px;">Speaking pace and pauses</h2>
+        <p id="summary-overall-pace" hidden></p>
+        <p id="summary-pace-status"></p>
+        <ul id="summary-pace-findings" hidden></ul>
+        <details class="summary-analytics-json" id="summary-analytics-json" hidden>
+          <summary>View analytics JSON</summary>
+          <pre><code id="summary-analytics-json-content"></code></pre>
+        </details>
+      </section>
+
+      <section aria-labelledby="summary-feedback-title" class="summary-feedback">
+        <h2 id="summary-feedback-title" class="panel-section-label">Practice feedback</h2>
+        <p id="summary-feedback-observation"></p>
+        <p><strong>Try next time</strong><br><span id="summary-feedback-next-step"></span></p>
+        <details id="summary-ai-insights" hidden>
+          <summary>Additional AI feedback</summary>
+          <div id="summary-insights"></div>
+        </details>
+      </section>
 
       <div class="summary-actions">
         <button class="btn-secondary" id="btn-new-session">New Session</button>
@@ -3995,6 +3967,7 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
   </script>
 
   <script src="metrics-math.js"></script>
+  <script src="speaking-pace.js"></script>
   <script>
     // === SENSORS MODULE === //
 // === ADAPTIQ SENSORS MODULE === //
@@ -4339,13 +4312,6 @@ const GazeEngine = (() => {
     });
     faceMesh.onResults(_onResults);
     await faceMesh.initialize();
-
-    loopId = setInterval(async () => {
-      if (videoEl.readyState >= 2) {
-        try { await faceMesh.send({ image: videoEl }); }
-        catch (e) { console.warn('[GazeEngine] send error:', e); }
-      }
-    }, 100);
   }
 
   // Multi-point gaze calibration with a full-screen overlay.
@@ -4568,7 +4534,16 @@ const GazeEngine = (() => {
     });
   }
 
-  function start() { running = true; }
+  function start() {
+    if (running || !faceMesh) return;
+    running = true;
+    loopId = setInterval(async () => {
+      if (videoEl.readyState >= 2) {
+        try { await faceMesh.send({ image: videoEl }); }
+        catch (e) { console.warn('[GazeEngine] send error:', e); }
+      }
+    }, 100);
+  }
   function stop()  {
     running = false;
     if (loopId) { clearInterval(loopId); loopId = null; }
@@ -4581,6 +4556,7 @@ const GazeEngine = (() => {
 window.GazeEngine = GazeEngine;
 
 // ─── AudioEngine ─────────────────────────────────────────────────────────────
+const speakingPace = createSpeakingPace(window.AdaptIQPaceConfig);
 const AudioEngine = (() => {
   let audioCtx = null;
   let analyser = null;
@@ -4588,11 +4564,28 @@ const AudioEngine = (() => {
   let recognition = null;
   let intervalId = null;
   let running = false;
+  let speechRequested = false;
+  let speechMuted = false;
+  let recognitionActive = false;
+  let recognitionFailed = false;
+  let networkRetries = 0;
+  let retryDelay = 0;
+  let recognitionRetryTimer = null;
+  let captureEnd = null;
+  let previousCaptureEnd = null;
+  let finishRecognition = null;
+  let recognizedWords = 0;
+  let recognitionError = null;
+  let speechStarts = 0;
+  let speechEnds = 0;
 
   // Structured transcript: [{ timestamp, speaker, text, wpm }], one entry per
   // finalized speech-recognition result — replaces a single concatenated string
   // so downstream consumers (session report, live coach) get per-utterance timing.
   let transcript = [];
+  let analyticsTrack = null;
+  const canMeasureSpeech = () => speechRequested && !speechMuted && analyticsTrack?.enabled && !analyticsTrack.muted &&
+    analyticsTrack.readyState === 'live';
   let lastFinalTime = null;
   let wordTimestamps = [];
 
@@ -4620,17 +4613,52 @@ const AudioEngine = (() => {
     if (!SR) { srSupported = false; return; }
     srSupported = true;
     recognition = new SR();
-    recognition.continuous = true;
+    // Some browsers report one speech boundary for an entire continuous run.
+    // Restart after each utterance so timestamps arrive at phrase boundaries.
+    recognition.continuous = false;
     recognition.interimResults = true;
     recognition.lang = 'en-US';
 
+    recognition.onstart = () => {
+      if (canMeasureSpeech()) updateSpeechStatus();
+    };
+    recognition.onaudiostart = () => {
+      if (previousCaptureEnd !== null && performance.now() - previousCaptureEnd > 250) {
+        speakingPace.breakPauseTiming();
+      }
+      previousCaptureEnd = null;
+    };
+    recognition.onaudioend = () => {
+      if (canMeasureSpeech()) captureEnd = performance.now();
+    };
+    recognition.onspeechstart = () => {
+      if (!canMeasureSpeech()) return;
+      if (previousCaptureEnd !== null) {
+        // Without a capture-start event, the time between runs is unknown.
+        speakingPace.breakPauseTiming();
+        previousCaptureEnd = null;
+      }
+      speechStarts++;
+      speakingPace.speechStart();
+    };
+    recognition.onspeechend = () => {
+      if (!canMeasureSpeech()) return;
+      speechEnds++;
+      speakingPace.speechEnd();
+    };
     recognition.onresult = (event) => {
+      if (!canMeasureSpeech() || recognitionFailed || retryDelay) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const t = event.results[i][0].transcript;
         if (event.results[i].isFinal) {
           const now = Date.now();
           const text = t.trim();
-          const words = text.split(/\s+/).filter(Boolean).length;
+          const words = text.split(/\s+/u).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
+          if (!words) continue;
+          networkRetries = 0;
+          speakingPace.finalResult(text, event.results[i][0].confidence);
+          recognizedWords += words;
+          updateSpeechStatus();
           const elapsedSec = lastFinalTime ? Math.max(1, (now - lastFinalTime) / 1000) : Math.max(1, words / 2.25);
           const wpm = Math.round(words / (elapsedSec / 60));
           transcript.push({ timestamp: now, speaker: 'user', text, wpm });
@@ -4639,13 +4667,139 @@ const AudioEngine = (() => {
         }
       }
     };
-    recognition.onerror = (e) => console.warn('[AudioEngine] SR error:', e.error);
-    recognition.onend  = () => { if (running) recognition.start(); };
+    recognition.onerror = (e) => {
+      if (!speechRequested || speechMuted || e.error === 'aborted') return;
+      if (e.error === 'no-speech') return;
+      if (e.error === 'network' && networkRetries < 3) {
+        if (retryDelay) return;
+        recognitionError = e.error;
+        retryDelay = 500 * 2 ** networkRetries++;
+        speakingPace.interrupt();
+        updateSpeechStatus('Speech service disconnected. Retrying…');
+        return;
+      }
+      speechError(e.error);
+      console.warn('[AudioEngine] SR error:', e.error);
+    };
+    recognition.onend = () => {
+      recognitionActive = false;
+      const continuousCoverage = canMeasureSpeech() && !retryDelay && !recognitionFailed && captureEnd !== null;
+      previousCaptureEnd = continuousCoverage ? captureEnd : null;
+      if (speechRequested) speakingPace.recognitionEnded(continuousCoverage);
+      if (finishRecognition) {
+        finishRecognition();
+      } else if (retryDelay) {
+        recognitionRetryTimer = setTimeout(() => {
+          recognitionRetryTimer = null;
+          retryDelay = 0;
+          startRecognition();
+        }, retryDelay);
+      } else {
+        startRecognition();
+      }
+    };
+  }
+
+  function updateSpeechStatus(message = recognizedWords
+    ? `Words detected: ${recognizedWords}`
+    : 'Listening for words…') {
+    const status = document.getElementById('speech-recognition-status');
+    if (status && status.textContent !== message) status.textContent = message;
+  }
+
+  function speechError(error) {
+    recognitionError = error;
+    recognitionFailed = true;
+    speakingPace.interrupt();
+    updateSpeechStatus(error === 'not-allowed'
+      ? 'Speech recognition needs microphone permission.'
+      : error === 'network'
+        ? 'Could not reconnect to the speech service. Word counts may be incomplete.'
+        : 'Speech recognition is unavailable. Check your microphone or browser speech service.');
+  }
+
+  function cancelRecognitionRetry() {
+    clearTimeout(recognitionRetryTimer);
+    recognitionRetryTimer = null;
+    retryDelay = 0;
+  }
+
+  function startRecognition() {
+    if (!speechRequested || speechMuted || recognitionFailed || recognitionActive || retryDelay) return;
+    if (!analyticsTrack) {
+      updateSpeechStatus('Waiting for microphone access…');
+      return;
+    }
+    if (!recognition) {
+      updateSpeechStatus('This browser does not support speech recognition.');
+      return;
+    }
+    if (!canMeasureSpeech()) return;
+    try {
+      captureEnd = null;
+      recognition.start();
+      recognitionActive = true;
+    } catch (error) {
+      speechError(error.name === 'NotAllowedError' ? 'not-allowed' : error.name);
+    }
+  }
+
+  function startSpeech() {
+    cancelRecognitionRetry();
+    speechRequested = true;
+    recognizedWords = 0;
+    recognitionFailed = false;
+    recognitionError = null;
+    networkRetries = 0;
+    previousCaptureEnd = null;
+    speechStarts = speechEnds = 0;
+    if (speechMuted) updateSpeechStatus('Microphone muted.');
+    else startRecognition();
+  }
+
+  function setSpeechMuted(muted) {
+    speechMuted = muted;
+    if (analyticsTrack) analyticsTrack.enabled = !muted;
+    if (muted) {
+      previousCaptureEnd = null;
+      cancelRecognitionRetry();
+      speakingPace.interrupt();
+      if (recognitionActive) recognition.abort();
+      updateSpeechStatus('Microphone muted.');
+    } else {
+      startRecognition();
+    }
+  }
+
+  function flushSpeech() {
+    const interrupted = Boolean(retryDelay);
+    cancelRecognitionRetry();
+    if (interrupted || !recognitionActive || speechMuted || recognitionFailed) {
+      speechRequested = false;
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => finishRecognition?.(), 1500);
+      finishRecognition = () => {
+        clearTimeout(timeout);
+        finishRecognition = null;
+        speechRequested = false;
+        resolve();
+      };
+      try { recognition.stop(); } catch { finishRecognition(); }
+    });
   }
 
   async function init(mediaStream) {
     // Use provided stream or request audio-only (for backward compatibility with test harness)
     const stream = mediaStream || (await navigator.mediaDevices.getUserMedia({ audio: true, video: false }));
+    analyticsTrack = stream.getAudioTracks()[0] ?? null;
+    if (analyticsTrack) analyticsTrack.enabled = !speechMuted;
+    analyticsTrack?.addEventListener('mute', () => speakingPace.interrupt());
+    analyticsTrack?.addEventListener('unmute', startRecognition);
+    analyticsTrack?.addEventListener('ended', () => { if (speechRequested) speechError('audio-capture'); });
+    _setupSpeechRecognition();
+    startRecognition();
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const source = audioCtx.createMediaStreamSource(stream);
     analyser = audioCtx.createAnalyser();
@@ -4664,7 +4818,6 @@ const AudioEngine = (() => {
       console.warn('[AudioEngine] Meyda init failed, using fallback RMS:', err);
     }
 
-    _setupSpeechRecognition();
   }
 
   function _computeSignals() {
@@ -4731,16 +4884,19 @@ const AudioEngine = (() => {
   }
 
   function start() {
+    if (running) return;
     running = true;
     if (meydaAnalyzer) meydaAnalyzer.start();
-    if (recognition) { try { recognition.start(); } catch {} }
     intervalId = setInterval(_computeSignals, 2000);
   }
 
   function stop() {
+    speechRequested = false;
+    cancelRecognitionRetry();
+    if (recognitionActive) recognition.abort();
+    if (!running) return;
     running = false;
     if (meydaAnalyzer) try { meydaAnalyzer.stop(); } catch {}
-    if (recognition)   try { recognition.stop();   } catch {}
     if (intervalId)    clearInterval(intervalId);
   }
 
@@ -4750,6 +4906,9 @@ const AudioEngine = (() => {
   function getTranscript(){ return _flatTranscript(); }
   function getTranscriptSegments() { return [...transcript]; }
   function hasSpeechRecognition() { return srSupported; }
+  function getSpeechDiagnostics() {
+    return { supported: srSupported, recognizedWords, speechStarts, speechEnds, error: recognitionError };
+  }
 
   function reset() {
     transcript = [];
@@ -4762,21 +4921,39 @@ const AudioEngine = (() => {
     silenceThreshold = 0.01;
   }
 
-  return { init, start, stop, reset, getLatest, getTranscript, getTranscriptSegments, hasSpeechRecognition };
+  return {
+    init, start, stop, reset, getLatest, getTranscript, getTranscriptSegments, hasSpeechRecognition,
+    startSpeech, setSpeechMuted, flushSpeech, speechError, getSpeechDiagnostics,
+  };
 })();
 
 window.AudioEngine = AudioEngine;
 
 // ─── SensorManager ───────────────────────────────────────────────────────────
+let cameraSensorsReady = false;
 window.SensorManager = {
   async init(videoElement, mediaStream) {
-    await FaceEngine.init(videoElement);
-    await GazeEngine.init(videoElement);
     await AudioEngine.init(mediaStream);
+    if (!mediaStream.getVideoTracks().length) return;
+    try {
+      await FaceEngine.init(videoElement);
+      await GazeEngine.init(videoElement);
+      cameraSensorsReady = true;
+    } catch (error) {
+      console.warn('[SensorManager] Camera analysis unavailable:', error);
+    }
   },
-  startCalibration() { return GazeEngine.startCalibration(); },
+  async startCalibration() {
+    if (cameraSensorsReady) await GazeEngine.startCalibration();
+  },
   startMultiPointCalibration(pts) { return GazeEngine.startMultiPointCalibration(pts); },
-  start() { FaceEngine.start(); GazeEngine.start(); AudioEngine.start(); },
+  start() {
+    AudioEngine.start();
+    if (cameraSensorsReady) {
+      FaceEngine.start();
+      GazeEngine.start();
+    }
+  },
   stop()  { FaceEngine.stop();  GazeEngine.stop();  AudioEngine.stop();  },
 };
   </script>
@@ -5332,8 +5509,8 @@ const ClaudeClient = (() => {
         body: JSON.stringify({
           model: 'claude-haiku-4-5',
           max_tokens: 400,
-          system: 'You are a professional interview coach writing a session debrief. Be constructive, specific, and encouraging. Do not use markdown formatting (no #, no **, no bullet points) — write in plain sentences.',
-          messages: [{ role: 'user', content: `Write a professional debrief for this interview practice session.\n\nSession data:\n${JSON.stringify(sessionData, null, 2)}\n${(window.ResumeText || '') ? `\nCandidate's resume:\n${window.ResumeText.slice(0, 3000)}\n\nWhere relevant, connect the feedback to their actual background — e.g. how to better present specific projects or experience from the resume.\n` : ''}\nInclude: overall performance summary, 2 strengths, 2 areas to improve, and 2 actionable tips.` }],
+          system: 'You are an interview practice coach. Write in plain sentences. Ground feedback in specific answers when the transcript provides evidence. Explain what worked and give one concrete way to rehearse an answer. Avoid inferring emotions, confidence, or ability from sensor metrics. Acknowledge incomplete evidence and avoid inventing strengths or problems.',
+          messages: [{ role: 'user', content: `Write a short debrief for the student.\n\nSession data:\n${JSON.stringify(sessionData, null, 2)}\n${(window.ResumeText || '') ? `\nCandidate's resume:\n${window.ResumeText.slice(0, 3000)}\n\nUse the resume for context when relevant. Attribute an example to the interview only when it appears in the transcript.\n` : ''}\nInclude one specific observation and one next practice step.` }],
         }),
       });
       if (!resp.ok) return null;
@@ -5429,7 +5606,7 @@ const SessionManager = (() => {
 
   function start() { sessionStartTime = Date.now(); lastSessionData = null; }
 
-  async function endSession() {
+  async function endSession(paceSummary) {
     const duration = sessionStartTime ? Date.now() - sessionStartTime : 0;
     lastSessionData = {
       duration_ms:       duration,
@@ -5444,10 +5621,14 @@ const SessionManager = (() => {
       transcript_segments: (window.AudioEngine && AudioEngine.getTranscriptSegments) ? AudioEngine.getTranscriptSegments() : [],
       exported_at:       new Date().toISOString(),
     };
-    Bus.emit('session:end', { summary: lastSessionData });
+    Bus.emit('session:end', { summary: lastSessionData, paceSummary });
     if (lastSessionData.scores && window.ClaudeClient) {
-      ClaudeClient.generateDebrief(lastSessionData).then(debrief => {
-        if (debrief) { lastSessionData.debrief = debrief; Bus.emit('session:debrief', { text: debrief }); }
+      const completedSession = lastSessionData;
+      ClaudeClient.generateDebrief(completedSession).then(debrief => {
+        if (debrief && lastSessionData === completedSession) {
+          completedSession.debrief = debrief;
+          Bus.emit('session:debrief', { text: debrief });
+        }
       });
     }
     return lastSessionData;
@@ -5476,11 +5657,10 @@ window.BrainManager = {
     AnomalyDetector.init(profile);
     InterventionDispatcher.init(profile);
     InterviewScorecard.init(); // always run scorecard — metrics useful for all profiles
-    SessionManager.start();
   },
   start()      { AnomalyDetector.start(); },
   stop()       { AnomalyDetector.stop(); },
-  endSession() { return SessionManager.endSession(); },
+  endSession(paceSummary) { return SessionManager.endSession(paceSummary); },
 };
   </script>
 
@@ -5586,7 +5766,7 @@ window.BrainManager = {
       _announce();
     }
 
-    return { init, next, prev, reset, setQuestions, get total() { return QUESTIONS.length; }, get(i) { return QUESTIONS[i]; } };
+    return { init, next, prev, reset, setQuestions, get current() { return current; }, get total() { return QUESTIONS.length; }, get(i) { return QUESTIONS[i]; } };
   })();
   </script>
 
@@ -5618,6 +5798,21 @@ window.BrainManager = {
       const videoEl = document.getElementById('video-feed');
       let sensorsInitialized = false;
       let mediaStream = null; // shared stream for both video and audio
+      let microphoneError = null;
+      Bus.on('session:started', () => {
+        window.SessionManager?.start();
+        speakingPace.start(crypto.randomUUID(), QuestionManager.current);
+        AudioEngine.startSpeech();
+        if (microphoneError) AudioEngine.speechError(microphoneError);
+      });
+      Bus.on('question:changed', ({ index }) => {
+        speakingPace.next(index);
+      });
+      Bus.on('microphone:changed', ({ muted }) => AudioEngine.setSpeechMuted(muted));
+      window.addEventListener('pagehide', () => {
+        AudioEngine.stop();
+        speakingPace.clear();
+      });
 
       // profile:selected fires twice: once from UI (no config) then from BrainManager (with config).
       // We only act on the first emission (from UI) to avoid double-init.
@@ -5638,13 +5833,18 @@ window.BrainManager = {
         // Init sensors once (loads face models + mic + gaze)
         if (window.SensorManager && !sensorsInitialized) {
           sensorsInitialized = true;
+          microphoneError = null;
           try {
             // Request both video AND audio in one permission flow (UX better than separate requests)
             if (!mediaStream) {
-              mediaStream = await navigator.mediaDevices.getUserMedia({
-                video: { width: 1280, height: 720 },
-                audio: true
-              });
+              try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                  video: { width: 1280, height: 720 },
+                  audio: true
+                });
+              } catch {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              }
               if (videoEl) videoEl.srcObject = mediaStream;
             }
 
@@ -5655,8 +5855,13 @@ window.BrainManager = {
             if (window.BrainManager) BrainManager.start();
 
             // Silent background calibration — no UI blocking
-            SensorManager.startCalibration().catch(() => {});
+            if (mediaStream.getVideoTracks().length) SensorManager.startCalibration().catch(() => {});
           } catch (err) {
+            sensorsInitialized = false;
+            if (!mediaStream) {
+              microphoneError = err.name === 'NotAllowedError' ? 'not-allowed' : err.name;
+              AudioEngine.speechError(microphoneError);
+            }
             console.warn('[AppInit] Permission denied or sensor init failed:', err);
             const errMsg = err.name === 'NotAllowedError'
               ? 'Camera/microphone access denied. AdaptIQ needs these to function.'
@@ -5666,19 +5871,37 @@ window.BrainManager = {
             }
             Bus.emit('calibration:complete', { type: 'gaze' }); // advance UI so user is not stuck
           }
+        } else if (sensorsInitialized && mediaStream) {
+          SensorManager.start();
+          BrainManager.start();
         }
       });
 
       // End session button
-      document.getElementById('btn-end-session')?.addEventListener('click', () => {
+      document.getElementById('btn-end-session')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        const endTime = performance.now();
+        await AudioEngine.flushSpeech();
+        const paceSummary = speakingPace.finish(endTime);
+        if (paceSummary) {
+          paceSummary.recognition = AudioEngine.getSpeechDiagnostics();
+          const elapsedMs = paceSummary.answers.at(-1)?.endMs ?? 0;
+          const words = paceSummary.recognition.recognizedWords;
+          paceSummary.overallWpm = words > 0 && elapsedMs > 0
+            ? Math.round(words * 60000 / elapsedMs)
+            : null;
+        }
         if (window.SensorManager) SensorManager.stop();
         if (window.BrainManager) {
           BrainManager.stop();      // stops AnomalyDetector — no more flags or popups
-          BrainManager.endSession();
+          BrainManager.endSession(paceSummary);
         }
         if (window.InterventionDispatcher) InterventionDispatcher.reset();
+        button.disabled = false;
       });
     })();
   </script>
+  <script src="auth.js"></script>
 </body>
 </html>

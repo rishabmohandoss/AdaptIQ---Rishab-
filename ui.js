@@ -41,6 +41,7 @@ window.AdaptIQ_UI = (() => {
     intervention: { active: false, timer: null, progressTimer: null },
     eventLog: [],
     charts: {},
+    dashboardInitialized: false,
     sparkBuffers: { gds: [], hpd: [], ves: [], ces: [], silr: [] },
     maxSparkPoints: 40,
     mode: 'simple',
@@ -100,9 +101,11 @@ window.AdaptIQ_UI = (() => {
   function startSession() {
     state.sessionStart = Date.now();
     state.sessionSeconds = 0;
+    updateTimer();
     state.engagedSeconds = 0;
     state.lastFaceTime = 0;
     initDashboard();
+    Bus.emit('session:started', {});
 
     // Show "Warming up…" pill and auto-dismiss after 8s
     const warmupPill = document.getElementById('warmup-pill');
@@ -160,20 +163,23 @@ window.AdaptIQ_UI = (() => {
   // DASHBOARD INIT
   // ============================================================
   function initDashboard() {
-    initSparklines();
     initScoreRing();
     initVideoFeed();
-
-    // End session wired in app init; also wire here for safety
-    document.getElementById('btn-end-session')?.addEventListener('click', () => {
-      Bus.emit('session:end', {});
-      endSession();
-    });
+    for (const [key, chart] of Object.entries(state.charts)) {
+      state.sparkBuffers[key].length = 0;
+      if (!chart) continue;
+      chart.data.labels = [];
+      chart.data.datasets[0].data = [];
+      chart.update('none');
+    }
+    setMode('simple');
+    if (state.dashboardInitialized) return;
+    initSparklines();
 
     // Mic toggle
     const btnMic = document.getElementById('btn-mic-toggle');
     if (btnMic) {
-      btnMic.addEventListener('click', () => {
+      btnMic.onclick = () => {
         const icon = document.getElementById('mic-icon');
         const muted = btnMic.classList.toggle('muted');
         if (icon) icon.className = muted ? 'ti ti-microphone-off' : 'ti ti-microphone';
@@ -182,7 +188,8 @@ window.AdaptIQ_UI = (() => {
         if (video && video.srcObject) {
           video.srcObject.getAudioTracks().forEach(t => { t.enabled = !muted; });
         }
-      });
+        Bus.emit('microphone:changed', { muted });
+      };
     }
 
     // Camera toggle
@@ -236,7 +243,7 @@ window.AdaptIQ_UI = (() => {
     initCanvasResizeSync();
     initHelpButton();
     initCodeSandbox();
-    setMode('simple');
+    state.dashboardInitialized = true;
   }
 
   // ============================================================
@@ -281,13 +288,30 @@ window.AdaptIQ_UI = (() => {
   // CODE SANDBOX (technical questions — Monaco editor, Phase 9)
   // ============================================================
   let monacoEditorInstance = null;
+  let monacoLoader = null;
 
   // Loaded lazily on first open — Monaco is heavy and most sessions never
   // hit a technical question.
-  function initMonacoEditor() {
-    if (monacoEditorInstance || typeof require === 'undefined' || !require.config) return;
+  async function initMonacoEditor() {
+    if (monacoEditorInstance || monacoLoader) return;
+    const vsPath = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs';
+    // Clerk's browser bundle must initialize before Monaco registers AMD globals.
+    monacoLoader = Promise.resolve(window.AdaptIQAuthReady).then(() => new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `${vsPath}/loader.js`;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Could not load Monaco'));
+      document.head.appendChild(script);
+    }));
+    try {
+      await monacoLoader;
+    } catch (error) {
+      monacoLoader = null;
+      console.warn('[Code Sandbox] Editor unavailable:', error);
+      return;
+    }
 
-    require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
+    require.config({ paths: { vs: vsPath } });
     require(['vs/editor/editor.main'], () => {
       const container = document.getElementById('monaco-editor-container');
       if (!container || monacoEditorInstance) return;
@@ -303,6 +327,9 @@ window.AdaptIQ_UI = (() => {
       document.getElementById('code-language-select')?.addEventListener('change', (e) => {
         monaco.editor.setModelLanguage(monacoEditorInstance.getModel(), e.target.value);
       });
+    }, error => {
+      monacoLoader = null;
+      console.warn('[Code Sandbox] Editor unavailable:', error);
     });
   }
 
@@ -507,7 +534,7 @@ window.AdaptIQ_UI = (() => {
 
     // Video stream is now provided by APP INIT (shared with AudioEngine)
     // Only request if not already set (for standalone testing)
-    if (!video.srcObject) {
+    if (!video.srcObject && !window.SensorManager) {
       navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false })
         .then(stream => {
           video.srcObject = stream;
@@ -519,7 +546,7 @@ window.AdaptIQ_UI = (() => {
           updateSensorDot('camera', 'error', 'Camera denied');
           updateSystemStatus('error', 'Camera access denied — please allow camera permission');
         });
-    } else {
+    } else if (video.srcObject?.getVideoTracks().length) {
       updateSensorDot('camera', 'nominal', 'Camera active');
     }
   }
@@ -608,7 +635,7 @@ window.AdaptIQ_UI = (() => {
   // ============================================================
   function makeSparkline(canvasId, color) {
     const canvas = document.getElementById(canvasId);
-    if (!canvas) return null;
+    if (!canvas || typeof Chart === 'undefined') return null;
     return new Chart(canvas.getContext('2d'), {
       type: 'line',
       data: {
@@ -1045,8 +1072,143 @@ window.AdaptIQ_UI = (() => {
   // ============================================================
   // SESSION SUMMARY
   // ============================================================
-  function showSummary(data) {
+  function renderSpeakingPace(summary) {
+    const jsonDetails = document.getElementById('summary-analytics-json');
+    const jsonContent = document.getElementById('summary-analytics-json-content');
+    if (jsonDetails && jsonContent) {
+      jsonDetails.open = false;
+      jsonDetails.hidden = !summary;
+      jsonContent.textContent = summary ? JSON.stringify(summary, null, 2) : '';
+    }
+
+    const status = document.getElementById('summary-pace-status');
+    const list = document.getElementById('summary-pace-findings');
+    const overall = document.getElementById('summary-overall-pace');
+    if (overall) {
+      overall.hidden = !Number.isFinite(summary?.overallWpm);
+      overall.textContent = overall.hidden ? '' : `Overall rate: ${summary.overallWpm} words per minute, including pauses.`;
+      if (!overall.hidden && summary.recognition?.error) {
+        overall.textContent += ' Based on the words the browser captured.';
+      }
+    }
+    if (!status || !list) return;
+    list.replaceChildren();
+    list.hidden = !summary?.findings.length;
+    status.textContent = '';
+    if (!summary) return;
+
+    const paceFindings = summary.findings.filter(finding => finding.kind === 'pace');
+    const paceStatus = summary.status === 'not enough data'
+      ? 'We couldn’t measure enough of your speech to compare your pace.'
+      : paceFindings.length
+        ? 'Your pace changed in parts of this interview.'
+        : 'Your pace was fairly steady in the parts we could measure.';
+    const pauseTiming = Object.values(summary.pauseTimingByAnswer ?? {});
+    const showReviewedReflection = window.ADAPTIQ_CONFIG?.showReviewedReflectionMessages === true;
+    const pauseStatus = pauseTiming.includes('available')
+      ? summary.findings.some(finding => finding.kind === 'pause')
+        ? 'A pause is a normal part of speaking. The notes below point out longer gaps you can review.'
+        : 'We didn’t hear any long gaps in the answers we could measure.'
+      : 'We couldn’t measure pauses in this interview.';
+    const evidence = summary.recognition;
+    let recognitionStatus = '';
+    if (evidence?.error === 'network') {
+      recognitionStatus = 'A network error interrupted speech recognition. Some words and timing may be missing.';
+    } else if (evidence?.error) {
+      recognitionStatus = 'The browser reported a speech recognition error.';
+    } else if (evidence && !evidence.supported) {
+      recognitionStatus = 'This browser did not provide speech recognition.';
+    } else if (evidence && evidence.recognizedWords === 0) {
+      recognitionStatus = 'The browser did not recognize any words in this interview.';
+    } else if (evidence && summary.status === 'not enough data') {
+      recognitionStatus = `The browser recognized ${evidence.recognizedWords} words.`;
+    } else if (summary.paceBasis === 'answer_duration') {
+      recognitionStatus = 'Pace was compared across whole answers using their elapsed time.';
+    }
+    status.textContent = [recognitionStatus, paceStatus, pauseStatus].filter(Boolean).join(' ');
+
+    const pausesByAnswer = new Map();
+    for (const finding of summary.findings) {
+      if (finding.kind !== 'pause') continue;
+      const pauses = pausesByAnswer.get(finding.answerId) ?? [];
+      pauses.push(finding);
+      pausesByAnswer.set(finding.answerId, pauses);
+    }
+
+    for (const finding of summary.findings) {
+      const seconds = Math.floor(finding.startMs / 1000);
+      const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      let note;
+      if (showReviewedReflection && finding.message) {
+        note = [finding.message, finding.suggestion].filter(Boolean).join(' ');
+      } else if (finding.kind === 'pace') {
+        note = finding.wpm > finding.baselineWpm
+          ? 'You spoke faster here than in the rest of this interview. Try taking a breath between ideas.'
+          : 'You spoke more slowly here than in the rest of this interview. Try saying the main point first, then adding one detail.';
+      } else if (finding.kind === 'pause') {
+        const pauses = pausesByAnswer.get(finding.answerId);
+        if (pauses[0] !== finding) continue;
+        const duration = Math.round((finding.endMs - finding.startMs) / 100) / 10;
+        note = pauses.length > 1
+          ? `There were ${pauses.length} long pauses in this answer. Try outlining two key points before you begin.`
+          : `You paused for about ${duration} seconds in this answer.`;
+      } else if (finding.kind === 'possible_restart') {
+        note = 'You may have restarted a sentence here. It’s okay to take a moment and try again.';
+      } else {
+        continue;
+      }
+      const item = document.createElement('li');
+      item.textContent = `${time} · Question ${Number(finding.questionId) + 1} · ${note}`;
+      list.append(item);
+    }
+  }
+
+  function practiceFeedback(summary) {
+    const findings = summary?.findings ?? [];
+    const questionLabel = ({ questionId }) => /^\d+$/.test(questionId) ? ` on question ${Number(questionId) + 1}` : '';
+    const pace = findings.find(item => item.kind === 'pace');
+    if (pace) {
+      const faster = pace.wpm > pace.baselineWpm;
+      return {
+        observation: `One ${summary.paceBasis === 'answer_duration' ? 'answer' : 'part of an answer'}${questionLabel(pace)} was about ${Math.round(pace.wpm)} words per minute. Your comparison pace was ${Math.round(pace.baselineWpm)}.`,
+        nextStep: faster
+          ? 'Try that answer again and leave a brief beat between your main point and your example. See whether the transition feels easier to follow.'
+          : 'Try that answer again with your main point in the first sentence. Then add one concrete example and see if the answer feels easier to deliver.',
+      };
+    }
+    const pause = findings.find(item => item.kind === 'pause');
+    if (pause) {
+      const seconds = Math.round((pause.endMs - pause.startMs) / 100) / 10;
+      return {
+        observation: `There was a pause of about ${seconds} seconds between two parts of your answer${questionLabel(pause)}. Pauses can give you time to think.`,
+        nextStep: 'Try the same question again. Take a moment to pick one example, then explain what you did and what happened.',
+      };
+    }
+    const restart = findings.find(item => item.kind === 'possible_restart');
+    if (restart) {
+      return {
+        observation: `You may have restarted a sentence${questionLabel(restart)}.`,
+        nextStep: 'Try that answer again. If you lose your place, take a breath and restate the main point in one short sentence.',
+      };
+    }
+    return {
+      observation: summary?.status === 'ok'
+        ? 'Your pace stayed within the comparison threshold in the parts we could measure.'
+        : 'There wasn’t enough timed speech to identify changes in pace.',
+      nextStep: 'Pick one question and answer it in three parts. Give your main point, share one specific example, and explain the result.',
+    };
+  }
+
+  function showSummary(data, paceSummary) {
     showScreen('summary');
+    renderSpeakingPace(paceSummary);
+    const feedback = practiceFeedback(paceSummary);
+    document.getElementById('summary-feedback-observation').textContent = feedback.observation;
+    document.getElementById('summary-feedback-next-step').textContent = feedback.nextStep;
+    const aiInsights = document.getElementById('summary-ai-insights');
+    aiInsights.hidden = true;
+    aiInsights.open = false;
+    document.getElementById('summary-insights').textContent = '';
 
     document.getElementById('summary-grade').textContent    = data.grade || '—';
     document.getElementById('summary-subtitle').textContent =
@@ -1058,7 +1220,7 @@ window.AdaptIQ_UI = (() => {
     document.getElementById('sum-vocal').textContent   = data.vocalConfidence ? Math.round(data.vocalConfidence) : '--';
 
     // Summary actions
-    document.getElementById('btn-new-session').addEventListener('click', () => {
+    document.getElementById('btn-new-session').onclick = () => {
       state.profile = null;
       state.sessionSeconds = 0;
       state.questionIndex = 0;
@@ -1071,10 +1233,11 @@ window.AdaptIQ_UI = (() => {
       // Reset coach panel
       const coachTip = document.getElementById('coach-tip-text');
       if (coachTip) coachTip.innerHTML = '<em>Listening for cues…</em>';
+      renderSpeakingPace(null);
       showScreen('profile');
-    });
+    };
 
-    document.getElementById('btn-export').addEventListener('click', exportReport);
+    document.getElementById('btn-export').onclick = exportReport;
   }
 
   async function exportReport() {
@@ -1470,12 +1633,17 @@ window.AdaptIQ_UI = (() => {
     Bus.on('calibration:complete',  handleCalibrationComplete);
     Bus.on('models:loaded',         () => { /* models ready */ });
     Bus.on('session:end', (data) => {
-      if (data && data.summary) showSummary(data.summary);
+      if (data && data.summary) {
+        clearInterval(state.sessionTimerInterval);
+        clearInterval(state.engagementTimerInterval);
+        showSummary(data.summary.scores ?? data.summary, data.paceSummary);
+      }
       else endSession();
     });
     Bus.on('session:debrief', ({ text }) => {
-      const insightsEl = document.getElementById('summary-insights');
-      if (insightsEl && text) insightsEl.innerHTML = renderMarkdown(text);
+      if (state.currentScreen !== 'summary' || !text?.trim()) return;
+      document.getElementById('summary-insights').textContent = text;
+      document.getElementById('summary-ai-insights').hidden = false;
     });
 
     // Sensor dot wiring — camera handled via handleFaceSignal → updateVideoStatus
