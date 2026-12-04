@@ -5,6 +5,7 @@
     'nav-signin-btn', 'hero-signin-btn', 'final-signin-btn',
   ].map(id => document.getElementById(id)).filter(Boolean);
   if (!buttons.length) return;
+  const signUpButtons = [...document.querySelectorAll('[data-clerk-sign-up]')];
 
   const status = document.getElementById(appButton ? 'account-auth-status' : 'auth-status-note');
   const accountState = document.getElementById('account-sub');
@@ -12,13 +13,38 @@
   const publishableKey = window.ADAPTIQ_CONFIG?.clerkPublishableKey?.trim();
   let clerk;
   let busy = false;
-  let lastUserId = null;
+  let lastUserId;
+  let reloading = false;
 
   function setEnabled(enabled) {
-    buttons.forEach(button => { button.disabled = !enabled; });
+    [...buttons, ...signUpButtons].forEach(button => { button.disabled = !enabled; });
+  }
+
+  function resetInterviewPage() {
+    if (reloading) return;
+    reloading = true;
+    setEnabled(false);
+    document.body.style.display = 'none';
+    window.location.reload();
+  }
+
+  if (appButton) {
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) resetInterviewPage();
+    });
   }
 
   function render(user) {
+    if (reloading) return;
+    const userId = user?.id ?? null;
+    const identityChanged = lastUserId !== userId;
+    if (appButton && lastUserId !== undefined && identityChanged) {
+      // A fresh document drops the previous account's interview, resume and review state.
+      resetInterviewPage();
+      return;
+    }
+    lastUserId = userId;
+
     const email = user?.primaryEmailAddress?.emailAddress;
     const identity = email || user?.fullName;
     const description = user ? (identity ? `Signed in as ${identity}` : 'Signed in') : 'Not signed in';
@@ -26,8 +52,9 @@
       const label = button.querySelector('span') || button;
       label.textContent = user ? 'Sign Out' : 'Sign In';
     }
+    signUpButtons.forEach(button => { button.style.display = user ? 'none' : ''; });
     if (appButton) {
-      document.getElementById('account-name').textContent = user?.fullName || email || (user ? 'Account' : 'Guest');
+      document.getElementById('account-name').textContent = user?.fullName || user?.firstName || email || (user ? 'Account' : 'Guest');
       document.getElementById('account-btn-label').textContent = user?.firstName || (user ? 'Account' : 'Profile');
       accountState.textContent = description;
       for (const id of ['account-avatar-sm', 'account-avatar-lg']) {
@@ -39,9 +66,7 @@
       status.textContent = description;
       practiceLink.textContent = user ? 'Open Practice Interview' : 'Practice as a Guest';
     }
-    const userId = user?.id ?? null;
-    if (lastUserId !== userId) {
-      lastUserId = userId;
+    if (identityChanged) {
       window.AdaptIQ_Tracker?.refreshAccount();
     }
     setEnabled(!busy);
@@ -75,19 +100,28 @@
     clerk = window.Clerk;
     await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
     window.AdaptIQ_Auth = clerk;
-    clerk.addListener(({ user }) => render(user));
-    render(clerk.user);
+    clerk.addListener(({ user }) => {
+      if (user !== undefined) render(user);
+    });
+    render(clerk.user ?? null);
   }
 
-  async function handleAccountAction() {
-    if (busy) return;
+  async function handleAccountAction(event) {
+    if (busy || reloading) return;
     if (!clerk.user) {
       const practiceUrl = new URL('app.html', window.location.href).href;
+      const creatingAccount = signUpButtons.includes(event.currentTarget);
       try {
-        clerk.openSignIn({ forceRedirectUrl: practiceUrl, signUpForceRedirectUrl: practiceUrl });
+        if (creatingAccount) {
+          clerk.openSignUp({ forceRedirectUrl: practiceUrl, signInForceRedirectUrl: practiceUrl });
+        } else {
+          clerk.openSignIn({ forceRedirectUrl: practiceUrl, signUpForceRedirectUrl: practiceUrl });
+        }
       } catch (error) {
-        console.warn('[Auth] Clerk sign-in failed:', error);
-        status.textContent = 'Sign-in could not open. Please try again.';
+        console.warn('[Auth] Clerk account form failed:', error);
+        status.textContent = creatingAccount
+          ? 'Account creation could not open. Please try again.'
+          : 'Sign-in could not open. Please try again.';
       }
       return;
     }
@@ -109,7 +143,7 @@
   setEnabled(false);
   status.textContent = 'Checking sign-in…';
   window.AdaptIQAuthReady = loadClerk().then(() => {
-    buttons.forEach(button => button.addEventListener('click', handleAccountAction));
+    [...buttons, ...signUpButtons].forEach(button => button.addEventListener('click', handleAccountAction));
   }).catch(error => {
     console.warn('[Auth] Clerk unavailable:', error);
     if (accountState) accountState.textContent = 'Sign-in unavailable';

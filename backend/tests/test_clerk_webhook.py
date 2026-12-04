@@ -6,6 +6,7 @@ import time
 from unittest.mock import patch
 
 from app import create_app
+from auth.clerk_sync import ClerkAccountLinkRequired
 
 
 def test_missing_webhook_secret():
@@ -167,6 +168,36 @@ def test_valid_webhook_signature():
     assert response.status_code == 200
     assert response.json["status"] == "processed"
     mock_sync.assert_called_once()
+
+
+def test_verified_email_linked_to_another_identity_returns_conflict():
+    app = create_app()
+    event = {
+        "type": "user.created",
+        "data": {
+            "id": "user_other",
+            "primary_email_address_id": "email_123",
+            "email_addresses": [{
+                "id": "email_123",
+                "email_address": "student@example.com",
+                "verification": {"status": "verified"},
+            }],
+        },
+    }
+    with (
+        patch.dict("os.environ", {"CLERK_WEBHOOK_SIGNING_SECRET": "test-secret"}),
+        patch("auth.clerk_webhook.Webhook"),
+        patch("auth.clerk_webhook.SessionLocal"),
+        patch("auth.clerk_webhook.sync_clerk_user", side_effect=ClerkAccountLinkRequired),
+    ):
+        response = app.test_client().post(
+            "/api/webhooks/clerk",
+            json=event,
+            headers={"svix-id": "test", "svix-timestamp": "1", "svix-signature": "test"},
+        )
+
+    assert response.status_code == 409
+    assert response.json["error"]["code"] == "ACCOUNT_LINK_REQUIRED"
 
 
 def test_invalid_webhook_signature():

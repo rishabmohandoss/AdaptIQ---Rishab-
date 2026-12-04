@@ -32,14 +32,24 @@ function pageElements() {
 
 async function loadSignIn(page, session, { configured = true } = {}) {
   const document = pageElements();
+  document.body = { style: {} };
   const urls = [];
   const calls = [];
+  let reloads = 0;
   let listener;
+  const pageEvents = new Map();
   const clerk = {
     get user() { return session.user; },
     async load() {},
     addListener(callback) { listener = callback; },
-    openSignIn(options) { calls.push(options.forceRedirectUrl); },
+    openSignIn(options) {
+      if (session.openError) throw session.openError;
+      calls.push(options.forceRedirectUrl);
+    },
+    openSignUp(options) {
+      if (session.openError) throw session.openError;
+      calls.push({ signup: options.forceRedirectUrl });
+    },
     async signOut() {
       calls.push('signOut');
       if (session.signOutError) throw session.signOutError;
@@ -53,6 +63,8 @@ async function loadSignIn(page, session, { configured = true } = {}) {
     const getElement = document.getElementById;
     document.getElementById = id => id === 'account-auth-btn' ? null : getElement(id);
   }
+  const signUpId = page === 'landing' ? 'hero-signup-btn' : 'account-create-btn';
+  document.querySelectorAll = () => [document.getElementById(signUpId)];
   const window = {
     ADAPTIQ_CONFIG: {
       clerkPublishableKey: configured
@@ -60,13 +72,24 @@ async function loadSignIn(page, session, { configured = true } = {}) {
         : '',
     },
     Clerk: clerk,
-    location: { href: 'http://localhost:8000/' + (page === 'landing' ? 'index.html' : 'app.html') },
+    addEventListener(type, handler) { pageEvents.set(type, handler); },
+    location: {
+      href: 'http://localhost:8000/' + (page === 'landing' ? 'index.html' : 'app.html'),
+      reload() { reloads++; },
+    },
   };
   vm.runInNewContext(readPage('auth.js'), {
     document, window, atob, URL, console: { warn() {} },
   });
   await new Promise(resolve => setImmediate(resolve));
-  return { document, calls, urls, window };
+  return {
+    document, calls, urls, window, pageEvents,
+    get reloads() { return reloads; },
+    changeUser(user) {
+      session.user = user;
+      listener({ user });
+    },
+  };
 }
 
 test('the guest link opens the interview setup independently of Firebase', () => {
@@ -132,33 +155,91 @@ test('a returning Clerk session is shown on both pages and signing out clears it
   assert.equal(app.window.AdaptIQ_Auth.user.id, 'user_test');
   assert.equal(app.document.getElementById('account-sub').textContent, 'Signed in as student@example.test');
   const button = app.document.getElementById('account-auth-btn');
+  const create = app.document.getElementById('account-create-btn');
   assert.equal(button.querySelector('span').textContent, 'Sign Out');
+  assert.equal(create.style.display, 'none');
   await button.listeners.click();
   assert.deepEqual(app.calls, ['signOut']);
-  assert.equal(app.document.getElementById('account-sub').textContent, 'Not signed in');
+  assert.equal(app.reloads, 1);
+  assert.equal(app.document.body.style.display, 'none');
+  const signedOutApp = await loadSignIn('interview', session);
+  assert.equal(signedOutApp.document.getElementById('account-sub').textContent, 'Not signed in');
+  assert.equal(signedOutApp.document.getElementById('account-create-btn').style.display, '');
   const returned = await loadSignIn('landing', session);
   assert.equal(returned.document.getElementById('auth-status-note').textContent, 'Not signed in');
 });
 
+test('a Clerk identity change discards the current interview page before showing the next account', async () => {
+  const session = { user: { id: 'user_one', firstName: 'First' } };
+  const first = await loadSignIn('interview', session);
+  first.window.ResumeText = 'Private setup for account one';
+  first.document.getElementById('job-description-input').value = 'Private job description';
+  first.changeUser({ id: 'user_one', firstName: 'Updated name' });
+  assert.equal(first.reloads, 0);
+  first.changeUser(undefined);
+  assert.equal(first.reloads, 0);
+  first.changeUser({ id: 'user_two', firstName: 'Second' });
+  assert.equal(first.reloads, 1);
+  assert.equal(first.document.body.style.display, 'none');
+  const second = await loadSignIn('interview', session);
+  assert.equal(second.document.getElementById('account-name').textContent, 'Second');
+  assert.equal(second.window.ResumeText, undefined);
+  assert.equal(second.document.getElementById('job-description-input').value, '');
+});
+
+test('restoring a cached interview page checks the session on a fresh page', async () => {
+  const app = await loadSignIn('interview', { user: { id: 'user_test' } });
+  app.pageEvents.get('pageshow')({ persisted: false });
+  assert.equal(app.reloads, 0);
+  app.pageEvents.get('pageshow')({ persisted: true });
+  assert.equal(app.reloads, 1);
+  assert.equal(app.document.body.style.display, 'none');
+});
+
 test('sign-in opens Clerk and redirects a newly signed-in user to the interview', async () => {
   const { document, calls, urls } = await loadSignIn('landing', { user: null });
-  await document.getElementById('hero-signin-btn').listeners.click();
+  const button = document.getElementById('hero-signin-btn');
+  await button.listeners.click({ currentTarget: button });
   assert.deepEqual(calls, ['http://localhost:8000/app.html']);
   assert.match(urls[0], /clerk\.accounts\.dev\/npm\/@clerk\/ui@1\//);
   assert.match(urls[1], /clerk-js@6/);
 });
 
+test('create-account opens Clerk sign-up from both pages', async () => {
+  for (const [page, buttonId] of [['landing', 'hero-signup-btn'], ['interview', 'account-create-btn']]) {
+    const { document, calls } = await loadSignIn(page, { user: null });
+    const button = document.getElementById(buttonId);
+    await button.listeners.click({ currentTarget: button });
+    assert.deepEqual(calls, [{ signup: 'http://localhost:8000/app.html' }]);
+  }
+});
+
 test('a sign-out error keeps the account visible and allows a retry', async () => {
-  const session = { user: { firstName: 'Student' }, signOutError: new Error('Offline') };
-  const { document } = await loadSignIn('interview', session);
+  const session = { user: { id: 'user_test', firstName: 'Student' }, signOutError: new Error('Offline') };
+  const app = await loadSignIn('interview', session);
+  const { document } = app;
   const button = document.getElementById('account-auth-btn');
   await button.listeners.click();
   assert.match(document.getElementById('account-auth-status').textContent, /Sign-out failed/);
   assert.equal(document.getElementById('account-sub').textContent, 'Signed in');
   assert.equal(button.disabled, false);
+  assert.equal(app.reloads, 0);
   session.signOutError = null;
   await button.listeners.click();
-  assert.equal(document.getElementById('account-sub').textContent, 'Not signed in');
+  assert.equal(app.reloads, 1);
+});
+
+test('Clerk launcher errors identify the failed action and leave the controls usable', async () => {
+  const { document } = await loadSignIn('interview', { user: null, openError: new Error('Offline') });
+  for (const [id, message] of [
+    ['account-auth-btn', 'Sign-in could not open. Please try again.'],
+    ['account-create-btn', 'Account creation could not open. Please try again.'],
+  ]) {
+    const button = document.getElementById(id);
+    await button.listeners.click({ currentTarget: button });
+    assert.equal(document.getElementById('account-auth-status').textContent, message);
+    assert.equal(button.disabled, false);
+  }
 });
 
 test('without a publishable key, guest practice remains available', async () => {

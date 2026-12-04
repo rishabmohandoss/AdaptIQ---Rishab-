@@ -2805,6 +2805,7 @@
             </button>
             <button class="landing-account-item" type="button" id="open-settings-btn">Settings</button>
             <div class="landing-account-divider"></div>
+            <button class="landing-account-item" type="button" id="account-create-btn" data-clerk-sign-up disabled>Create account</button>
             <button class="landing-account-item" type="button" id="account-auth-btn" disabled>Sign In</button>
             <div class="landing-account-sub" id="account-auth-status" role="status"></div>
           </div>
@@ -2818,7 +2819,7 @@
           <p class="landing-tagline">Adaptive Learning Intelligence</p>
 
           <div class="landing-section-label">Job Description</div>
-          <textarea id="job-description-input" class="landing-jd-input"
+          <textarea id="job-description-input" class="landing-jd-input" autocomplete="off"
                     placeholder="Paste the job description here…"></textarea>
 
           <label class="landing-resume-zone" id="resume-zone">
@@ -3274,11 +3275,11 @@ Clarity</div>
 
           <div class="landing-section-label">Job Details</div>
           <div class="setup-field-row">
-            <input id="setup-role" class="setup-input" placeholder="Role title — e.g. Data Analyst Intern">
-            <input id="setup-company" class="setup-input" placeholder="Company — e.g. Prudential">
+            <input id="setup-role" class="setup-input" autocomplete="off" placeholder="Role title — e.g. Data Analyst Intern">
+            <input id="setup-company" class="setup-input" autocomplete="off" placeholder="Company — e.g. Prudential">
           </div>
           <div style="height:12px"></div>
-          <textarea id="setup-jd" class="setup-input"
+          <textarea id="setup-jd" class="setup-input" autocomplete="off"
                     placeholder="Paste the job description here… (optional)"></textarea>
         </div>
 
@@ -3304,7 +3305,7 @@ Clarity</div>
           <p class="setup-sub">Generate, review, regenerate until it feels right</p>
 
           <div class="landing-section-label">Final Touches</div>
-          <textarea id="setup-notes" class="setup-input" style="min-height:64px"
+          <textarea id="setup-notes" class="setup-input" autocomplete="off" style="min-height:64px"
                     placeholder="Anything else? Team, tech stack, what you're nervous about…"></textarea>
           <div style="height:12px"></div>
           <div class="setup-count-row">

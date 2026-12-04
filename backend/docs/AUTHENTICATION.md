@@ -9,7 +9,9 @@ Protected Flask endpoints use the `@clerk_required` decorator.
 
 ## Authentication flow
 
-1. The frontend signs the user in through Clerk.
+1. The frontend uses Clerk's sign-up/sign-in components to create or authenticate
+   an account. Clerk retains the session in the browser and handles configured
+   verification and password-recovery flows.
 2. Clerk issues an authenticated session token.
 3. The frontend sends the token to the Flask backend.
 4. Flask verifies the token using Clerk's Python SDK.
@@ -49,6 +51,9 @@ Use `g.user_id` to scope database queries to the authenticated user.
 
 Authentication alone does not grant access to other users'
 coaching records. Routes must enforce ownership and authorization.
+The browser's application-tracker data is stored under a Clerk-user-specific
+local key; any server-side account or setup data must be queried using
+`g.user_id` and enforce ownership in the route/database query.
 
 ## Authentication Errors
 
