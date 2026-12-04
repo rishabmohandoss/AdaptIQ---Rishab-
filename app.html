@@ -2284,6 +2284,11 @@
       font-size: 13px; font-weight: 500; line-height: 1.5;
       color: var(--text-primary); margin-bottom: 8px;
     }
+    #speech-recognition-status {
+      display: block;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
     .question-bar-nav {
       display: flex; gap: 8px; justify-content: flex-end; align-items: center;
     }
@@ -3776,6 +3781,7 @@ Return ONLY a JSON array, each element: {"cat": "<one of the allowed types>", "q
         <span class="question-bar-progress" id="question-progress">1 / 26</span>
       </div>
       <div class="question-bar-text" id="question-text">What is your name?</div>
+      <small id="speech-recognition-status" role="status"></small>
       <div class="question-bar-nav">
         <div class="layout-toggle" id="layout-toggle" role="group" aria-label="Resize layout">
           <button class="layout-toggle-btn active" data-layout="split" title="Split view">Split</button>
@@ -4595,13 +4601,19 @@ const AudioEngine = (() => {
   let recognition = null;
   let intervalId = null;
   let running = false;
+  let speechRequested = false;
+  let speechMuted = false;
+  let recognitionActive = false;
+  let recognitionFailed = false;
+  let finishRecognition = null;
+  let recognizedWords = 0;
 
   // Structured transcript: [{ timestamp, speaker, text, wpm }], one entry per
   // finalized speech-recognition result — replaces a single concatenated string
   // so downstream consumers (session report, live coach) get per-utterance timing.
   let transcript = [];
   let analyticsTrack = null;
-  const canMeasureSpeech = () => running && analyticsTrack?.enabled && !analyticsTrack.muted &&
+  const canMeasureSpeech = () => speechRequested && !speechMuted && analyticsTrack?.enabled && !analyticsTrack.muted &&
     analyticsTrack.readyState === 'live';
   let lastFinalTime = null;
   let wordTimestamps = [];
@@ -4634,16 +4646,23 @@ const AudioEngine = (() => {
     recognition.interimResults = true;
     recognition.lang = 'en-US';
 
+    recognition.onstart = () => {
+      if (canMeasureSpeech()) updateSpeechStatus();
+    };
     recognition.onspeechstart = () => { if (canMeasureSpeech()) speakingPace.speechStart(); };
     recognition.onspeechend = () => { if (canMeasureSpeech()) speakingPace.speechEnd(); };
     recognition.onresult = (event) => {
+      if (!canMeasureSpeech() || recognitionFailed) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const t = event.results[i][0].transcript;
         if (event.results[i].isFinal) {
           const now = Date.now();
           const text = t.trim();
-          if (canMeasureSpeech()) speakingPace.finalResult(text, event.results[i][0].confidence);
-          const words = text.split(/\s+/).filter(Boolean).length;
+          const words = text.split(/\s+/u).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
+          if (!words) continue;
+          speakingPace.finalResult(text, event.results[i][0].confidence);
+          recognizedWords += words;
+          updateSpeechStatus();
           const elapsedSec = lastFinalTime ? Math.max(1, (now - lastFinalTime) / 1000) : Math.max(1, words / 2.25);
           const wpm = Math.round(words / (elapsedSec / 60));
           transcript.push({ timestamp: now, speaker: 'user', text, wpm });
@@ -4653,22 +4672,97 @@ const AudioEngine = (() => {
       }
     };
     recognition.onerror = (e) => {
-      if (running) speakingPace.interrupt();
+      if (!speechRequested || speechMuted || e.error === 'aborted') return;
+      if (e.error === 'no-speech') return;
+      speechError(e.error);
       console.warn('[AudioEngine] SR error:', e.error);
     };
     recognition.onend = () => {
-      if (!running) return;
-      speakingPace.recognitionEnded();
-      try { recognition.start(); } catch {}
+      recognitionActive = false;
+      if (speechRequested) speakingPace.recognitionEnded();
+      if (finishRecognition) finishRecognition();
+      else startRecognition();
     };
+  }
+
+  function updateSpeechStatus(message = recognizedWords
+    ? `Words detected: ${recognizedWords}`
+    : 'Listening for words…') {
+    const status = document.getElementById('speech-recognition-status');
+    if (status && status.textContent !== message) status.textContent = message;
+  }
+
+  function speechError(error) {
+    recognitionFailed = true;
+    speakingPace.interrupt();
+    updateSpeechStatus(error === 'not-allowed'
+      ? 'Speech recognition needs microphone permission.'
+      : 'Speech recognition is unavailable. Check your microphone or browser speech service.');
+  }
+
+  function startRecognition() {
+    if (!speechRequested || speechMuted || recognitionFailed || recognitionActive) return;
+    if (!analyticsTrack) {
+      updateSpeechStatus('Waiting for microphone access…');
+      return;
+    }
+    if (!recognition) {
+      updateSpeechStatus('This browser does not support speech recognition.');
+      return;
+    }
+    if (!canMeasureSpeech()) return;
+    try {
+      recognition.start();
+      recognitionActive = true;
+    } catch (error) {
+      speechError(error.name === 'NotAllowedError' ? 'not-allowed' : error.name);
+    }
+  }
+
+  function startSpeech() {
+    speechRequested = true;
+    recognizedWords = 0;
+    recognitionFailed = false;
+    if (speechMuted) updateSpeechStatus('Microphone muted.');
+    else startRecognition();
+  }
+
+  function setSpeechMuted(muted) {
+    speechMuted = muted;
+    if (analyticsTrack) analyticsTrack.enabled = !muted;
+    if (muted) {
+      speakingPace.interrupt();
+      if (recognitionActive) recognition.abort();
+      updateSpeechStatus('Microphone muted.');
+    } else {
+      startRecognition();
+    }
+  }
+
+  function flushSpeech() {
+    if (!recognitionActive || speechMuted || recognitionFailed) return Promise.resolve();
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => finishRecognition?.(), 1500);
+      finishRecognition = () => {
+        clearTimeout(timeout);
+        finishRecognition = null;
+        speechRequested = false;
+        resolve();
+      };
+      try { recognition.stop(); } catch { finishRecognition(); }
+    });
   }
 
   async function init(mediaStream) {
     // Use provided stream or request audio-only (for backward compatibility with test harness)
     const stream = mediaStream || (await navigator.mediaDevices.getUserMedia({ audio: true, video: false }));
     analyticsTrack = stream.getAudioTracks()[0] ?? null;
+    if (analyticsTrack) analyticsTrack.enabled = !speechMuted;
     analyticsTrack?.addEventListener('mute', () => speakingPace.interrupt());
-    analyticsTrack?.addEventListener('ended', () => speakingPace.interrupt());
+    analyticsTrack?.addEventListener('unmute', startRecognition);
+    analyticsTrack?.addEventListener('ended', () => { if (speechRequested) speechError('audio-capture'); });
+    _setupSpeechRecognition();
+    startRecognition();
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const source = audioCtx.createMediaStreamSource(stream);
     analyser = audioCtx.createAnalyser();
@@ -4687,7 +4781,6 @@ const AudioEngine = (() => {
       console.warn('[AudioEngine] Meyda init failed, using fallback RMS:', err);
     }
 
-    _setupSpeechRecognition();
   }
 
   function _computeSignals() {
@@ -4757,15 +4850,15 @@ const AudioEngine = (() => {
     if (running) return;
     running = true;
     if (meydaAnalyzer) meydaAnalyzer.start();
-    if (recognition) { try { recognition.start(); } catch {} }
     intervalId = setInterval(_computeSignals, 2000);
   }
 
   function stop() {
+    speechRequested = false;
+    if (recognitionActive) recognition.abort();
     if (!running) return;
     running = false;
     if (meydaAnalyzer) try { meydaAnalyzer.stop(); } catch {}
-    if (recognition)   try { recognition.stop();   } catch {}
     if (intervalId)    clearInterval(intervalId);
   }
 
@@ -4787,21 +4880,39 @@ const AudioEngine = (() => {
     silenceThreshold = 0.01;
   }
 
-  return { init, start, stop, reset, getLatest, getTranscript, getTranscriptSegments, hasSpeechRecognition };
+  return {
+    init, start, stop, reset, getLatest, getTranscript, getTranscriptSegments, hasSpeechRecognition,
+    startSpeech, setSpeechMuted, flushSpeech, speechError,
+  };
 })();
 
 window.AudioEngine = AudioEngine;
 
 // ─── SensorManager ───────────────────────────────────────────────────────────
+let cameraSensorsReady = false;
 window.SensorManager = {
   async init(videoElement, mediaStream) {
-    await FaceEngine.init(videoElement);
-    await GazeEngine.init(videoElement);
     await AudioEngine.init(mediaStream);
+    if (!mediaStream.getVideoTracks().length) return;
+    try {
+      await FaceEngine.init(videoElement);
+      await GazeEngine.init(videoElement);
+      cameraSensorsReady = true;
+    } catch (error) {
+      console.warn('[SensorManager] Camera analysis unavailable:', error);
+    }
   },
-  startCalibration() { return GazeEngine.startCalibration(); },
+  async startCalibration() {
+    if (cameraSensorsReady) await GazeEngine.startCalibration();
+  },
   startMultiPointCalibration(pts) { return GazeEngine.startMultiPointCalibration(pts); },
-  start() { FaceEngine.start(); GazeEngine.start(); AudioEngine.start(); },
+  start() {
+    AudioEngine.start();
+    if (cameraSensorsReady) {
+      FaceEngine.start();
+      GazeEngine.start();
+    }
+  },
   stop()  { FaceEngine.stop();  GazeEngine.stop();  AudioEngine.stop();  },
 };
   </script>
@@ -5643,16 +5754,20 @@ window.BrainManager = {
       const videoEl = document.getElementById('video-feed');
       let sensorsInitialized = false;
       let mediaStream = null; // shared stream for both video and audio
-      const paceUnavailable = () => !AudioEngine.hasSpeechRecognition() ||
-        !mediaStream?.getAudioTracks().some(track => track.enabled && track.readyState === 'live');
+      let microphoneError = null;
       Bus.on('session:started', () => {
-        speakingPace.start(crypto.randomUUID(), QuestionManager.current, paceUnavailable());
+        speakingPace.start(crypto.randomUUID(), QuestionManager.current);
+        AudioEngine.startSpeech();
+        if (microphoneError) AudioEngine.speechError(microphoneError);
       });
       Bus.on('question:changed', ({ index }) => {
-        speakingPace.next(index, paceUnavailable());
+        speakingPace.next(index);
       });
-      Bus.on('microphone:changed', () => speakingPace.interrupt());
-      window.addEventListener('pagehide', () => speakingPace.clear());
+      Bus.on('microphone:changed', ({ muted }) => AudioEngine.setSpeechMuted(muted));
+      window.addEventListener('pagehide', () => {
+        AudioEngine.stop();
+        speakingPace.clear();
+      });
 
       // profile:selected fires twice: once from UI (no config) then from BrainManager (with config).
       // We only act on the first emission (from UI) to avoid double-init.
@@ -5673,13 +5788,18 @@ window.BrainManager = {
         // Init sensors once (loads face models + mic + gaze)
         if (window.SensorManager && !sensorsInitialized) {
           sensorsInitialized = true;
+          microphoneError = null;
           try {
             // Request both video AND audio in one permission flow (UX better than separate requests)
             if (!mediaStream) {
-              mediaStream = await navigator.mediaDevices.getUserMedia({
-                video: { width: 1280, height: 720 },
-                audio: true
-              });
+              try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                  video: { width: 1280, height: 720 },
+                  audio: true
+                });
+              } catch {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              }
               if (videoEl) videoEl.srcObject = mediaStream;
             }
 
@@ -5690,9 +5810,13 @@ window.BrainManager = {
             if (window.BrainManager) BrainManager.start();
 
             // Silent background calibration — no UI blocking
-            SensorManager.startCalibration().catch(() => {});
+            if (mediaStream.getVideoTracks().length) SensorManager.startCalibration().catch(() => {});
           } catch (err) {
             sensorsInitialized = false;
+            if (!mediaStream) {
+              microphoneError = err.name === 'NotAllowedError' ? 'not-allowed' : err.name;
+              AudioEngine.speechError(microphoneError);
+            }
             console.warn('[AppInit] Permission denied or sensor init failed:', err);
             const errMsg = err.name === 'NotAllowedError'
               ? 'Camera/microphone access denied. AdaptIQ needs these to function.'
@@ -5709,14 +5833,19 @@ window.BrainManager = {
       });
 
       // End session button
-      document.getElementById('btn-end-session')?.addEventListener('click', () => {
-        const paceSummary = speakingPace.finish();
+      document.getElementById('btn-end-session')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        const endTime = performance.now();
+        await AudioEngine.flushSpeech();
+        const paceSummary = speakingPace.finish(endTime);
         if (window.SensorManager) SensorManager.stop();
         if (window.BrainManager) {
           BrainManager.stop();      // stops AnomalyDetector — no more flags or popups
           BrainManager.endSession(paceSummary);
         }
         if (window.InterventionDispatcher) InterventionDispatcher.reset();
+        button.disabled = false;
       });
     })();
   </script>

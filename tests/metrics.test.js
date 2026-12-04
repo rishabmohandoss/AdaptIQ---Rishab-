@@ -337,6 +337,9 @@ test('interview speech feedback keeps timed findings within an answer', () => {
     ['pause', '1', 4500, 7000],
   ]);
   assert(summary.findings.every(finding => finding.reason));
+  assert.strictEqual(summary.findings[0].message, 'There was a pause between parts of your answer.');
+  assert.strictEqual(summary.findings[1].message, 'You may have started your answer again here.');
+  assert(summary.findings.every(finding => finding.suggestion));
 });
 
 test('interview review describes faster and slower speech, repeated pauses, and possible restarts', () => {
@@ -401,6 +404,71 @@ test('interview speech feedback retains faster and slower pace findings', () => 
       .map(({ wpm, baselineWpm }) => [wpm, baselineWpm]),
     [[80, 140], [200, 140]],
   );
+  assert.deepStrictEqual(summary.findings
+    .filter(finding => finding.kind === 'pace')
+    .map(finding => finding.message), [
+    'You spoke more slowly in this part of your answer than your typical pace in this interview.',
+    'You spoke faster in this part of your answer than your typical pace in this interview.',
+  ]);
+});
+
+test('practice speech counts final results, respects mute, and flushes the last words', () => {
+  const source = html.match(/const AudioEngine = \(\(\) => \{[\s\S]*?window\.AudioEngine = AudioEngine;/);
+  assert(source, 'AudioEngine block not found in app.html');
+  const status = {};
+  const microphone = { enabled: true, muted: false, readyState: 'live', addEventListener() {} };
+  const paceResults = [];
+  let recognizer;
+  let starts = 0;
+  class Recognition {
+    constructor() { recognizer = this; }
+    start() { starts++; }
+    abort() { this.onend(); }
+    stop() {
+      result('last words', true);
+      this.onend();
+    }
+  }
+  function result(transcript, isFinal) {
+    recognizer.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript, confidence: 0.9 }], { isFinal })],
+    });
+  }
+  const sandbox = {
+    window: { SpeechRecognition: Recognition, AudioContext: class {
+      createMediaStreamSource() { return { connect() {} }; }
+      createAnalyser() { return {}; }
+    } },
+    document: { getElementById: () => status },
+    SignalBuffer: class {},
+    speakingPace: {
+      finalResult: text => paceResults.push(text),
+      interrupt() {},
+      recognitionEnded() {},
+    },
+    Meyda: { createMeydaAnalyzer() {} },
+    setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(source[0], sandbox);
+  const audio = sandbox.window.AudioEngine;
+  audio.startSpeech();
+  assert.match(status.textContent, /Waiting for microphone/);
+  audio.init({ getAudioTracks: () => [microphone] });
+  assert.strictEqual(starts, 1);
+  result('practice words', false);
+  assert.strictEqual(audio.getTranscript(), '');
+  result('practice words', true);
+  assert.strictEqual(status.textContent, 'Words detected: 2');
+  audio.setSpeechMuted(true);
+  result('ignore these words', true);
+  assert.strictEqual(microphone.enabled, false);
+  audio.setSpeechMuted(false);
+  assert.strictEqual(starts, 2);
+  audio.flushSpeech();
+  assert.strictEqual(starts, 2);
+  assert.strictEqual(audio.getTranscript(), 'practice words last words');
+  assert.deepStrictEqual(paceResults, ['practice words', 'last words']);
 });
 
 console.log(`\n${'─'.repeat(50)}\n${passed} passed, ${failed} failed\n`);

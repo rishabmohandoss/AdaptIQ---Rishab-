@@ -14,6 +14,24 @@ _BOUNDS = ("startMs", "endMs")
 _ANSWER_FIELDS = ("sessionId", "questionId", "answerId", *_BOUNDS, "transcriptSegments")
 _SEGMENT_FIELDS = (*_BOUNDS, "text")
 _MEASUREMENTS = ("wordCount", "speakingMs", "pauseCount", "pauseMs", "fillerCount")
+_REFLECTION_COPY = {
+    "faster": (
+        "You spoke faster in this part of your answer than your typical pace in this interview.",
+        "If you’d like to try a different pace, you could take a brief pause between your main points.",
+    ),
+    "slower": (
+        "You spoke more slowly in this part of your answer than your typical pace in this interview.",
+        "You could reflect on whether that pace gave you time to explain your point the way you wanted.",
+    ),
+    "pause": (
+        "There was a pause between parts of your answer.",
+        "If you’d like, think about whether the pause gave you time to gather your thoughts.",
+    ),
+    "possible_restart": (
+        "You may have started your answer again here.",
+        "If you’d like, think about what you wanted to express when you started again.",
+    ),
+}
 _RESTART_CUE = re.compile(
     r"(?:^|[.!?]\s+)\s*(?:(?:actually|sorry)[,\s]+)?"
     r"(?:let\s+me\s+(?:start\s+(?:again|over)|restart)"
@@ -358,13 +376,19 @@ def analyze_session(
         analysis_status = "not enough data"
         if "ok" in checks:
             analysis_status = "ok" if len(checks) == 1 else "partial"
+        findings = sorted(
+            summary["findings"] + moment_summary["findings"],
+            key=lambda finding: finding["startMs"],
+        )
+        for finding in findings:
+            pattern = finding["kind"]
+            if pattern == "pace":
+                pattern = "faster" if finding["relativeChange"] > 0 else "slower"
+            finding["message"], finding["suggestion"] = _REFLECTION_COPY[pattern]
         summary.update(
             analysisStatus=analysis_status,
             answers=answers,
             pauseTimingByAnswer=pause_timing,
-            findings=sorted(
-                summary["findings"] + moment_summary["findings"],
-                key=lambda finding: finding["startMs"],
-            ),
+            findings=findings,
         )
     return summaries

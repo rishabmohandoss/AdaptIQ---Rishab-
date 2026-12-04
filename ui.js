@@ -503,7 +503,7 @@ window.AdaptIQ_UI = (() => {
 
     // Video stream is now provided by APP INIT (shared with AudioEngine)
     // Only request if not already set (for standalone testing)
-    if (!video.srcObject) {
+    if (!video.srcObject && !window.SensorManager) {
       navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false })
         .then(stream => {
           video.srcObject = stream;
@@ -515,7 +515,7 @@ window.AdaptIQ_UI = (() => {
           updateSensorDot('camera', 'error', 'Camera denied');
           updateSystemStatus('error', 'Camera access denied — please allow camera permission');
         });
-    } else {
+    } else if (video.srcObject?.getVideoTracks().length) {
       updateSensorDot('camera', 'nominal', 'Camera active');
     }
   }
