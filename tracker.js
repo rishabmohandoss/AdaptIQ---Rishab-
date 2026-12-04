@@ -3,7 +3,7 @@
  * Owns: CRUD for the Application Tracker section (backed by localStorage
  * for now — same function shapes as a future Firestore-backed version, so
  * only loadApps()/saveApps() need to change if this migrates to the cloud).
- * Depends on: window.AdaptIQ_Auth (optional, for uid-scoping the store key).
+ * Depends on: window.AdaptIQ_Auth (optional, for Clerk user-scoping the store key).
  */
 
 window.AdaptIQ_Tracker = (() => {
@@ -30,8 +30,11 @@ window.AdaptIQ_Tracker = (() => {
   // ============================================================
   // STORE (localStorage)
   // ============================================================
-  function currentUid() { return window.AdaptIQ_Auth?.auth?.currentUser?.uid || 'guest'; }
-  function storageKey() { return `adaptiq_tracker_apps::${currentUid()}`; }
+  function currentUid() { return window.AdaptIQ_Auth?.currentUser?.id || 'guest'; }
+  function storageKey() {
+    const uid = currentUid();
+    return uid === 'guest' ? 'adaptiq_tracker_apps::guest' : `adaptiq_tracker_apps::clerk::${uid}`;
+  }
 
   function loadApps() {
     try { return JSON.parse(localStorage.getItem(storageKey()) || '[]'); }

@@ -1,5 +1,5 @@
 // === ADAPTIQ RUNTIME CONFIG ===
-// Server-side configuration. The UI never asks the user for any of this.
+// This file is downloaded by every visitor. Keep it to public client settings.
 //
 // claudeApiKey: enables AI coach responses and question generation.
 // SECURITY NOTE: anything placed here is downloadable by every visitor.
@@ -7,6 +7,7 @@
 // through a server proxy (e.g. a Firebase Cloud Function) that holds the key.
 window.ADAPTIQ_CONFIG = {
   claudeApiKey: "",
+  clerkPublishableKey: "", // Clerk publishable key (pk_...), never the secret key.
 };
 
 window.AdaptIQPaceConfig = {

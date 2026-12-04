@@ -28,10 +28,6 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
-  <!-- Firebase (compat builds — work with plain scripts, no modules needed) -->
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-
   <!-- Resume text extraction: pdf.js for PDFs, mammoth for .docx -->
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
@@ -2744,6 +2740,7 @@
   <!-- Backend-provided configuration (API key etc.) — never asked of the user.
        The hidden input keeps the existing read path working unchanged. -->
   <script src="config.js"></script>
+  <script src="auth.js"></script>
   <input type="hidden" id="api-key-input">
   <script>
     document.getElementById('api-key-input').value =
@@ -2768,7 +2765,7 @@
       <!-- Top bar -->
       <div class="landing-topbar">
         <div class="landing-topbar-left">
-          <button class="landing-tracker-nav-btn" id="tracker-nav-btn" type="button">🚀 Training Platform</button>
+          <button class="landing-tracker-nav-btn" id="tracker-nav-btn" type="button" disabled>🚀 Training Platform</button>
         </div>
         <div class="landing-account" id="account-dropdown">
           <button class="landing-account-btn" id="account-btn" type="button">
@@ -2790,7 +2787,8 @@
             </button>
             <button class="landing-account-item" type="button" id="open-settings-btn">Settings</button>
             <div class="landing-account-divider"></div>
-            <button class="landing-account-item" type="button" id="account-auth-btn">Sign In with Google</button>
+            <button class="landing-account-item" type="button" id="account-create-btn" disabled>Create account</button>
+            <button class="landing-account-item" type="button" id="account-auth-btn" disabled>Sign in</button>
           </div>
         </div>
       </div>
@@ -3023,85 +3021,86 @@ Clarity</div>
           }
         });
 
-        // ── Firebase Google Sign-In ──
-        // Paste your config from Firebase Console → Project settings → General → Your apps
-        const firebaseConfig = {
-          apiKey: "AIzaSyCH4je7IuR-cARtb8BKI24h1gchxheiHYg",
-          authDomain: "adaptiq-fa584.firebaseapp.com",
-          projectId: "adaptiq-fa584",
-          storageBucket: "adaptiq-fa584.firebasestorage.app",
-          messagingSenderId: "418982090683",
-          appId: "1:418982090683:web:0b029dcaab9b41ad98969e",
-          measurementId: "G-JX5CPG088L"
-        };
-
         (() => {
           const authBtn   = document.getElementById('account-auth-btn');
+          const createBtn = document.getElementById('account-create-btn');
           const nameEl    = document.getElementById('account-name');
           const subEl     = document.getElementById('account-sub');
           const btnLabel  = document.getElementById('account-btn-label');
           const avatarSm  = document.getElementById('account-avatar-sm');
           const avatarLg  = document.getElementById('account-avatar-lg');
-
-          if (firebaseConfig.apiKey.startsWith('PASTE_')) {
-            authBtn.addEventListener('click', () => {
-              subEl.textContent = 'Add Firebase config first';
-            });
-            return;
-          }
-
-          firebase.initializeApp(firebaseConfig);
-          const auth = firebase.auth();
-          const localSignIn = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-          window.AdaptIQ_Auth = { auth, app: firebase.app() };
+          const trackerNavBtn = document.getElementById('tracker-nav-btn');
 
           function setAvatar(el, user) {
-            if (user?.photoURL) {
+            if (user?.imageUrl) {
               el.textContent = '';
-              el.style.backgroundImage = `url(${user.photoURL})`;
+              el.style.backgroundImage = `url("${user.imageUrl}")`;
               el.style.backgroundSize = 'cover';
             } else {
               el.style.backgroundImage = '';
-              el.textContent = (user?.displayName || 'G')[0].toUpperCase();
+              el.textContent = (user?.fullName || 'G')[0].toUpperCase();
             }
           }
 
-          auth.onAuthStateChanged((user) => {
+          let previousUserId = null;
+          let authStateResolved = false;
+
+          function updateAccount(user) {
+            const userId = user?.id || null;
+            if (authStateResolved && userId !== previousUserId) {
+              window.location.reload();
+              return;
+            }
+            authStateResolved = true;
+            previousUserId = userId;
+
+            const displayName = user?.fullName || user?.primaryEmailAddress?.emailAddress;
             if (user) {
-              nameEl.textContent    = user.displayName || user.email;
-              subEl.textContent     = user.email;
-              btnLabel.textContent  = (user.displayName || 'Profile').split(' ')[0];
+              nameEl.textContent    = displayName || 'Account';
+              subEl.textContent     = user.primaryEmailAddress?.emailAddress || '';
               authBtn.textContent   = 'Sign Out';
+              createBtn.classList.add('hidden');
             } else {
               nameEl.textContent    = 'Guest';
               subEl.textContent     = 'Not signed in';
               btnLabel.textContent  = 'Profile';
-              authBtn.textContent   = 'Sign In with Google';
+              authBtn.textContent   = 'Sign in';
+              createBtn.classList.remove('hidden');
             }
+            if (user) btnLabel.textContent = (displayName || 'Account').split(' ')[0];
             setAvatar(avatarSm, user);
             setAvatar(avatarLg, user);
-          });
-
-          auth.getRedirectResult().catch((err) => {
-            console.warn('[Auth] Redirect sign-in failed:', err);
-            subEl.textContent = 'Sign-in failed — see console';
-          });
+          }
 
           authBtn.addEventListener('click', async () => {
-            if (auth.currentUser) {
-              await auth.signOut();
-              return;
-            }
             try {
-              const provider = new firebase.auth.GoogleAuthProvider();
-              if (localSignIn) await auth.signInWithPopup(provider);
-              else await auth.signInWithRedirect(provider);
-            } catch (err) {
-              console.warn('[Auth] Sign-in failed:', err);
-              subEl.textContent = err.code === 'auth/unauthorized-domain'
-                ? 'This host is not authorized in Firebase'
-                : 'Google sign-in failed — see console';
+              if (window.AdaptIQ_Auth.currentUser) await window.AdaptIQ_Auth.signOut();
+              else await window.AdaptIQ_Auth.openSignIn();
+            } catch (error) {
+              console.error('[Auth] Account action failed:', error);
+              subEl.textContent = error.message || 'Authentication failed. Please try again.';
             }
+          });
+
+          createBtn.addEventListener('click', async () => {
+            try {
+              await window.AdaptIQ_Auth.openSignUp();
+            } catch (error) {
+              console.error('[Auth] Unable to open Clerk registration:', error);
+              subEl.textContent = error.message || 'Account creation is unavailable. Please try again.';
+            }
+          });
+
+          window.AdaptIQ_Auth.initialize(updateAccount).then(() => {
+            authBtn.disabled = false;
+            createBtn.disabled = false;
+            trackerNavBtn.disabled = false;
+          }).catch(error => {
+            console.error('[Auth] Clerk initialization failed:', error);
+            subEl.textContent = error.message || 'Authentication is unavailable. Please try again.';
+            authBtn.disabled = false;
+            createBtn.disabled = false;
+            trackerNavBtn.disabled = false;
           });
 
           document.getElementById('tracker-nav-btn')?.addEventListener('click', () => {

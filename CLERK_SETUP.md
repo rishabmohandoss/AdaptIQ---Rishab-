@@ -31,6 +31,33 @@ CLERK_SECRET_KEY=your_secret_key
 
 The `.env` file must remain excluded from Git.
 
+The browser app also needs the Clerk **publishable** key. Copy
+`config.example.js` to `config.js` in the repository root and set:
+
+```js
+window.ADAPTIQ_CONFIG = {
+  claudeApiKey: "",
+  clerkPublishableKey: "pk_test_your_publishable_key",
+};
+```
+
+`config.js` is git-ignored. The publishable key is intended for browser use;
+never put the Clerk secret key in this file. For deployment, provide `config.js`
+to the static hosting output without committing it.
+
+In the Clerk Dashboard, enable the account creation and sign-in methods the
+team wants students and testers to use. Configure verified email addresses as
+unique identifiers so the same verified email cannot create a second account.
+Enable password recovery if passwords are enabled. Clerk's sign-in and sign-up
+components display field validation, duplicate-identity, verification, and
+recovery errors.
+
+For backend account provisioning, configure a Clerk webhook for
+`user.created` that points to `https://<backend-host>/api/webhooks/clerk`.
+Copy the webhook signing secret into `CLERK_WEBHOOK_SIGNING_SECRET` in the
+backend environment. The backend accepts only a verified primary email and
+rejects an email already linked to another local account.
+
 ## 3. Install backend dependencies
 
 From the `backend` directory:

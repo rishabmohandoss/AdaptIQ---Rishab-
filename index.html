@@ -7,9 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-<!-- Firebase (compat builds — same pattern used in app.html) -->
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
 
 <style>
   :root{
@@ -57,6 +56,7 @@
   .btn-primary:hover{background:var(--accent); color:#fff;}
   .btn-outline{background:transparent; color:var(--ink); border:1px solid var(--line); padding:8px 17px; font-size:13.5px;}
   .btn-outline:hover{border-color:var(--ink);}
+  #nav-signin-btn .g-icon, #hero-signin-btn .g-icon, #final-signin-btn .g-icon{display:none;}
   .btn-lg{padding:14px 28px; font-size:15px;}
   .btn .g-icon{width:16px; height:16px; flex-shrink:0;}
   .btn[disabled]{opacity:0.6; cursor:default;}
@@ -247,9 +247,10 @@
         <a href="#trust">Security</a>
         <a href="#faq">FAQ</a>
       </div>
-      <button class="btn btn-primary" id="nav-signin-btn" type="button">
+      <button class="btn btn-outline" id="nav-signup-btn" data-auth-action="signup" type="button">Create account</button>
+      <button class="btn btn-primary" id="nav-signin-btn" data-auth-action="signin" type="button">
         <svg class="g-icon" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3c-7.4 0-13.7 4.2-16.9 10.3z"/><path fill="#4CAF50" d="M24 45c5.2 0 10-2 13.5-5.2l-6.2-5.3C29.4 36.4 26.8 37 24 37c-5.2 0-9.6-3.3-11.2-7.9l-6.5 5C9.4 40.7 16.1 45 24 45z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.2-4.1 5.5l6.2 5.3C40.9 36 44 30.6 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
-        Sign in with Google
+        Sign in
       </button>
     </div>
   </nav>
@@ -261,10 +262,11 @@
       <p class="stat-caption reveal visible">Americans are neurodivergent — and most interview preparation tools weren't built with them in mind.</p>
       <p class="stat-source reveal visible">AdaptIQ closes that gap with real-time, adaptive AI coaching.</p>
       <div class="hero-cta-row reveal visible">
-        <button class="btn btn-primary btn-lg" id="hero-signin-btn" type="button">
+        <button class="btn btn-primary btn-lg" id="hero-signin-btn" data-auth-action="signin" type="button">
           <svg class="g-icon" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3c-7.4 0-13.7 4.2-16.9 10.3z"/><path fill="#4CAF50" d="M24 45c5.2 0 10-2 13.5-5.2l-6.2-5.3C29.4 36.4 26.8 37 24 37c-5.2 0-9.6-3.3-11.2-7.9l-6.5 5C9.4 40.7 16.1 45 24 45z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.2-4.1 5.5l6.2 5.3C40.9 36 44 30.6 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
-          Sign in with Google
+          Sign in
         </button>
+        <button class="btn btn-outline btn-lg" id="hero-signup-btn" data-auth-action="signup" type="button">Create account</button>
         <a class="btn btn-outline btn-lg" href="app.html">Practice as a Guest</a>
         <a class="btn btn-outline btn-lg" href="#story">See How It Works</a>
       </div>
@@ -484,8 +486,8 @@
           <p>AdaptIQ started as a hackathon project (1st place, Claude NJIT Hackathon 2026) and individual practice sessions are free to use. Program-level plans below are for organizations that want reporting, admin tools, and support at scale.</p>
         </details>
         <details class="faq-item reveal">
-          <summary>What happens when I sign in with Google?</summary>
-          <p>Firebase handles authentication — we never see or store your Google password. Once signed in, you're taken straight into the interview practice product.</p>
+          <summary>What happens when I create an account or sign in?</summary>
+          <p>Clerk securely manages your account and sign-in session. Your account takes you straight into the interview practice product, and password recovery is available when password sign-in is enabled.</p>
         </details>
         <details class="faq-item reveal">
           <summary>Which cognitive profiles are supported?</summary>
@@ -546,10 +548,11 @@
       <h2 class="reveal">Ready to practice?</h2>
       <p class="lede center reveal">Sign in and you're straight into a mock interview session — or talk to us about rolling AdaptIQ out across your program.</p>
       <div class="cta-row reveal">
-        <button class="btn btn-primary btn-lg" id="final-signin-btn" type="button">
+        <button class="btn btn-primary btn-lg" id="final-signin-btn" data-auth-action="signin" type="button">
           <svg class="g-icon" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 8 3l6-6C34 5.1 29.3 3 24 3c-7.4 0-13.7 4.2-16.9 10.3z"/><path fill="#4CAF50" d="M24 45c5.2 0 10-2 13.5-5.2l-6.2-5.3C29.4 36.4 26.8 37 24 37c-5.2 0-9.6-3.3-11.2-7.9l-6.5 5C9.4 40.7 16.1 45 24 45z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.2-4.1 5.5l6.2 5.3C40.9 36 44 30.6 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
-          Sign in with Google
+          Sign in
         </button>
+        <button class="btn btn-outline btn-lg" id="final-signup-btn" data-auth-action="signup" type="button">Create account</button>
         <a class="btn btn-outline btn-lg" href="mailto:hello@adaptiq.study">Talk to Sales</a>
       </div>
     </div>
@@ -623,59 +626,43 @@
   onScroll();
 
   // ============================================================
-  // FIREBASE GOOGLE SIGN-IN — same project/config as app.html
+  // CLERK AUTHENTICATION
   // ============================================================
   (() => {
-    const firebaseConfig = {
-      apiKey: "AIzaSyCH4je7IuR-cARtb8BKI24h1gchxheiHYg",
-      authDomain: "adaptiq-fa584.firebaseapp.com",
-      projectId: "adaptiq-fa584",
-      storageBucket: "adaptiq-fa584.firebasestorage.app",
-      messagingSenderId: "418982090683",
-      appId: "1:418982090683:web:0b029dcaab9b41ad98969e",
-      measurementId: "G-JX5CPG088L"
-    };
-    firebase.initializeApp(firebaseConfig);
-    const auth = firebase.auth();
-    const localSignIn = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     const statusNote = document.getElementById('auth-status-note');
-    const buttons = [
-      document.getElementById('nav-signin-btn'),
-      document.getElementById('hero-signin-btn'),
-      document.getElementById('final-signin-btn'),
-    ].filter(Boolean);
-
+    const buttons = [...document.querySelectorAll('[data-auth-action]')];
     let redirected = false;
-    auth.onAuthStateChanged((user) => {
-      if (user && !redirected) {
-        // Returning signed-in user (or just completed the redirect sign-in
-        // round trip) — skip the marketing page, go straight to the product.
-        redirected = true;
-        window.location.href = 'app.html';
-      }
-    });
-    auth.getRedirectResult().catch((err) => {
-      console.warn('[Auth] Redirect sign-in failed:', err);
-      if (statusNote) statusNote.textContent = 'Sign-in failed — please try again.';
-    });
 
-    async function handleSignIn() {
-      buttons.forEach(b => b.disabled = true);
-      if (statusNote) statusNote.textContent = 'Opening Google sign-in…';
+    async function openAuth(action) {
+      buttons.forEach(button => { button.disabled = true; });
+      if (statusNote) statusNote.textContent = action === 'signup'
+        ? 'Opening secure account creation…'
+        : 'Opening secure sign-in…';
       try {
-        const provider = new firebase.auth.GoogleAuthProvider();
-        if (localSignIn) await auth.signInWithPopup(provider);
-        else await auth.signInWithRedirect(provider);
-      } catch (err) {
-        console.warn('[Auth] Sign-in failed:', err);
-        if (statusNote) statusNote.textContent = err.code === 'auth/unauthorized-domain'
-          ? 'This host is not authorized in Firebase. You can still practice as a guest.'
-          : 'Google sign-in failed. You can still practice as a guest.';
+        if (action === 'signup') await window.AdaptIQ_Auth.openSignUp();
+        else await window.AdaptIQ_Auth.openSignIn();
+      } catch (error) {
+        console.error('[Auth] Unable to open Clerk:', error);
+        if (statusNote) statusNote.textContent = error.message || 'Authentication is unavailable. Please try again.';
         buttons.forEach(b => b.disabled = false);
       }
     }
 
-    buttons.forEach(b => b.addEventListener('click', handleSignIn));
+    buttons.forEach(button => {
+      button.addEventListener('click', () => openAuth(button.dataset.authAction));
+    });
+
+    window.AdaptIQ_Auth.initialize(user => {
+      if (user && !redirected) {
+        redirected = true;
+        window.location.href = 'app.html';
+      }
+    }).then(() => {
+      if (statusNote) statusNote.textContent = '';
+    }).catch(error => {
+      console.error('[Auth] Clerk initialization failed:', error);
+      if (statusNote) statusNote.textContent = error.message || 'Authentication is unavailable. Please try again.';
+    });
   })();
 </script>
 
