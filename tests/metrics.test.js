@@ -349,6 +349,7 @@ test('interview review describes faster and slower speech, repeated pauses, and 
   const status = {};
   const jsonDetails = {};
   const jsonContent = {};
+  const overall = {};
   const list = {
     replaceChildren() { this.items = []; },
     append(item) { this.items.push(item.textContent); },
@@ -358,6 +359,7 @@ test('interview review describes faster and slower speech, repeated pauses, and 
     document: {
       getElementById: id => ({
         'summary-pace-status': status,
+        'summary-overall-pace': overall,
         'summary-pace-findings': list,
         'summary-analytics-json': jsonDetails,
         'summary-analytics-json-content': jsonContent,
@@ -390,18 +392,41 @@ test('interview review describes faster and slower speech, repeated pauses, and 
     findings: [{ ...finding, kind: 'possible_restart', message: 'A possible sentence restart.', suggestion: 'Reflect if you’d like.' }],
   });
   assert.match(list.items[0], /A possible sentence restart\. Reflect if you’d like\./);
-  const incomplete = { sessionId: 'session', status: 'not enough data', findings: [] };
+  const incomplete = { sessionId: 'session', status: 'not enough data', overallWpm: 121, findings: [] };
   sandbox.renderSpeakingPace(incomplete);
   assert(list.hidden);
+  assert.equal(overall.hidden, false);
+  assert.match(overall.textContent, /121 words per minute/);
   assert.match(status.textContent, /couldn’t measure/);
   assert.equal(jsonDetails.hidden, false);
   assert.equal(jsonDetails.open, false);
   assert.deepStrictEqual(JSON.parse(jsonContent.textContent), incomplete);
   jsonDetails.open = true;
   sandbox.renderSpeakingPace(null);
+  assert.equal(overall.hidden, true);
   assert(jsonDetails.hidden);
   assert.equal(jsonDetails.open, false);
   assert.equal(jsonContent.textContent, '');
+});
+
+test('practice feedback recommends a next step with or without timed speech', () => {
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'ui.js'), 'utf8');
+  const source = ui.match(/function practiceFeedback\(summary\) \{[\s\S]*?\n  \}/);
+  assert(source);
+  const sandbox = {};
+  vm.runInNewContext(source[0], sandbox);
+  const feedback = sandbox.practiceFeedback({
+    findings: [{ kind: 'pace', questionId: '2', wpm: 160, baselineWpm: 120 }],
+  });
+  assert.match(feedback.observation, /question 3.*160.*120/);
+  assert.match(feedback.nextStep, /main point and your example/);
+  const pause = sandbox.practiceFeedback({
+    findings: [{ kind: 'pause', questionId: '0', startMs: 2000, endMs: 5500 }],
+  });
+  assert.match(pause.observation, /3\.5 seconds.*Pauses can give you time to think/);
+  const unavailable = sandbox.practiceFeedback({ status: 'not enough data', findings: [] });
+  assert.match(unavailable.observation, /enough timed speech/);
+  assert.match(unavailable.nextStep, /specific example/);
 });
 
 test('interview speech feedback retains faster and slower pace findings', () => {
@@ -441,6 +466,11 @@ test('practice speech counts final results, respects mute, and flushes the last 
   const status = {};
   const microphone = { enabled: true, muted: false, readyState: 'live', addEventListener() {} };
   const paceResults = [];
+  const coverage = [];
+  let audioNow = 0;
+  let pauseBreaks = 0;
+  const timers = new Map();
+  let nextTimer = 0;
   let recognizer;
   let starts = 0;
   class Recognition {
@@ -468,11 +498,17 @@ test('practice speech counts final results, respects mute, and flushes the last 
     speakingPace: {
       finalResult: text => paceResults.push(text),
       interrupt() {},
-      recognitionEnded() {},
+      recognitionEnded(continuousCoverage) { coverage.push(continuousCoverage); },
+      breakPauseTiming() { pauseBreaks++; },
     },
     Meyda: { createMeydaAnalyzer() {} },
     console: { warn() {} },
-    setTimeout, clearTimeout,
+    performance: { now: () => audioNow },
+    setTimeout(callback, delay) {
+      timers.set(++nextTimer, { callback, delay });
+      return nextTimer;
+    },
+    clearTimeout(id) { timers.delete(id); },
   };
   vm.runInNewContext(source[0], sandbox);
   const audio = sandbox.window.AudioEngine;
@@ -480,6 +516,7 @@ test('practice speech counts final results, respects mute, and flushes the last 
   assert.match(status.textContent, /Waiting for microphone/);
   audio.init({ getAudioTracks: () => [microphone] });
   assert.strictEqual(starts, 1);
+  assert.strictEqual(recognizer.continuous, false);
   result('practice words', false);
   assert.strictEqual(audio.getTranscript(), '');
   result('practice words', true);
@@ -504,12 +541,72 @@ test('practice speech counts final results, respects mute, and flushes the last 
   assert.match(status.textContent, /needs microphone permission/);
   assert.strictEqual(audio.getTranscript(), 'practice words last words');
 
+  audio.startSpeech();
+  result('words before interruption', true);
+  for (const delay of [500, 1000, 2000]) {
+    recognizer.onerror({ error: 'network' });
+    recognizer.onend();
+    assert.match(status.textContent, /Retrying/);
+    const [[timerId, timer]] = timers;
+    assert.equal(timer.delay, delay);
+    timers.delete(timerId);
+    timer.callback();
+  }
+  assert.equal(starts, 8);
+  recognizer.onerror({ error: 'network' });
+  recognizer.onend();
+  assert.equal(timers.size, 0);
+  assert.match(status.textContent, /Could not reconnect/);
+  assert.equal(audio.getSpeechDiagnostics().recognizedWords, 3);
+  assert.equal(audio.getSpeechDiagnostics().error, 'network');
+
+  audio.startSpeech();
+  recognizer.onerror({ error: 'network' });
+  recognizer.onend();
+  assert.equal(timers.size, 1);
+  audio.flushSpeech();
+  assert.equal(timers.size, 0);
+
+  audio.startSpeech();
+  recognizer.onaudioend();
+  recognizer.onend();
+  assert.equal(coverage.at(-1), true);
+  audioNow += 100;
+  recognizer.onaudiostart();
+  assert.equal(pauseBreaks, 0);
+  recognizer.onaudioend();
+  recognizer.onend();
+  audioNow += 500;
+  recognizer.onaudiostart();
+  assert.equal(pauseBreaks, 1);
+  audio.stop();
+
   const unsupported = { ...sandbox, window: { AudioContext: sandbox.window.AudioContext } };
   vm.runInNewContext(source[0], unsupported);
   const unsupportedAudio = unsupported.window.AudioEngine;
   unsupportedAudio.init({ getAudioTracks: () => [{ ...microphone }] });
   unsupportedAudio.startSpeech();
   assert.match(status.textContent, /does not support speech recognition/);
+});
+
+test('utterance-by-utterance recognition measures a long pause with near-continuous capture', () => {
+  let now = 0;
+  const tracker = createSpeakingPace({ now: () => now });
+  tracker.start('utterances', 'q1');
+  for (const [start, end] of [[1000, 3000], [7000, 10000], [14000, 16000]]) {
+    now = start;
+    tracker.speechStart();
+    now = end;
+    tracker.speechEnd();
+    tracker.finalResult('Here are the details.', 0.9);
+    tracker.recognitionEnded(true);
+    if (start === 7000) tracker.breakPauseTiming();
+  }
+  const summary = tracker.finish();
+  assert.equal(summary.answers[0].pauseStatus, 'ok');
+  assert.deepEqual(summary.findings.map(({ kind, startMs, endMs }) => [kind, startMs, endMs]), [
+    ['pause', 3000, 7000],
+  ]);
 });
 
 test('speech results keep the button-click end time and exclude captured text', () => {
@@ -528,6 +625,28 @@ test('speech results keep the button-click end time and exclude captured text', 
   assert.strictEqual(summary.answers[0].restartStatus, 'ok');
   assert.strictEqual(summary.findings[0].kind, 'possible_restart');
   assert.doesNotMatch(JSON.stringify(summary), /Private sample words/);
+});
+
+test('long utterances use comparable whole-answer rates when windows lack word timing', () => {
+  let now = 0;
+  const tracker = createSpeakingPace({ now: () => now });
+  tracker.start('long-answers', 'q1');
+  for (const [index, words] of [40, 60, 80].entries()) {
+    now = index * 30000;
+    tracker.next(`q${index + 1}`);
+    now += 1000;
+    tracker.speechStart();
+    now += 21000;
+    tracker.speechEnd();
+    tracker.finalResult(Array.from({ length: words }, (_, index) => `word${index}`).join(' '), 0.9);
+  }
+  now = 90000;
+  const summary = tracker.finish();
+  assert.equal(summary.paceBasis, 'answer_duration');
+  assert.equal(summary.baselineWpm, 120);
+  assert.deepEqual(summary.paceMeasurements.map(item => item.wpm), [80, 120, 160]);
+  assert.deepEqual(summary.findings.map(item => item.kind), ['pace', 'pace']);
+  assert.equal(summary.answers[0].pauseStatus, 'not enough data');
 });
 
 console.log(`\n${'─'.repeat(50)}\n${passed} passed, ${failed} failed\n`);

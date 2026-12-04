@@ -44,7 +44,7 @@ function createSpeakingPace({
     throw new RangeError('Invalid speaking pace settings');
   }
 
-  let sessionId, origin, answer, episode, observations, answers, attempt;
+  let sessionId, origin, answer, episode, observations, answerMeasurements, answers, attempt;
   let moments, pauseTimingByAnswer, previousSpeechEnd;
   let speaking = false;
   const offset = () => Math.max(0, Math.round(now() - origin));
@@ -99,6 +99,18 @@ function createSpeakingPace({
           wpm: words * 60000 / windowMs,
         });
       }
+      // When individual utterances cross window boundaries, the full answer
+      // still supplies an elapsed-time rate if all of its speech was timed.
+      const duration = endMs - answer.startMs;
+      if (duration >= windowMs && answer.episodes.length &&
+          answer.episodes.every(segment => segment.usable && segment.endMs <= endMs)) {
+        const words = answer.episodes.reduce((total, segment) => total + segment.words, 0);
+        answerMeasurements.push({
+          questionId: answer.questionId, answerId: answer.answerId,
+          startMs: answer.startMs, endMs, kind: 'pace',
+          wpm: words * 60000 / duration,
+        });
+      }
     }
     answer = null;
   }
@@ -126,7 +138,7 @@ function createSpeakingPace({
   }
 
   function clear() {
-    answer = episode = observations = answers = null;
+    answer = episode = observations = answerMeasurements = answers = null;
     moments = pauseTimingByAnswer = previousSpeechEnd = null;
     speaking = false;
   }
@@ -136,6 +148,7 @@ function createSpeakingPace({
       origin = now();
       sessionId = id;
       observations = [];
+      answerMeasurements = [];
       answers = [];
       moments = [];
       pauseTimingByAnswer = {};
@@ -187,8 +200,11 @@ function createSpeakingPace({
       episode.restartReason ??= restartReason(text);
       if (Number.isFinite(confidence) && confidence < minConfidence) episode.usable = false;
     },
-    recognitionEnded() {
+    breakPauseTiming() {
       previousSpeechEnd = null;
+    },
+    recognitionEnded(preservePauseTiming = false) {
+      if (!preservePauseTiming) previousSpeechEnd = null;
       if (speaking) interrupt();
       else if (answer) saveEpisode(offset());
     },
@@ -197,12 +213,14 @@ function createSpeakingPace({
       if (!observations) return null;
       const endMs = Math.max(answer?.startMs ?? 0, Math.round(endTime - origin));
       closeAnswer(endMs);
-      const ordered = observations.map(window => window.wpm).sort((a, b) => a - b);
+      const useAnswerPace = observations.length < minWindows && answerMeasurements.length >= minWindows;
+      const measuredPace = useAnswerPace ? answerMeasurements : observations;
+      const ordered = measuredPace.map(window => window.wpm).sort((a, b) => a - b);
       const middle = Math.floor(ordered.length / 2);
       const baselineWpm = ordered.length % 2 ? ordered[middle] :
         (ordered[middle - 1] + ordered[middle]) / 2;
       const reliable = ordered.length >= minWindows && baselineWpm > 0;
-      const paceMeasurements = observations.sort((a, b) => a.startMs - b.startMs)
+      const paceMeasurements = measuredPace.sort((a, b) => a.startMs - b.startMs)
         .map(({ kind, ...window }) => ({
           ...window,
           relativeChange: reliable ? (window.wpm - baselineWpm) / baselineWpm : null,
@@ -230,6 +248,7 @@ function createSpeakingPace({
         answers, baselineWpm: reliable ? baselineWpm : null, paceMeasurements,
         pauseTimingByAnswer, findings,
       };
+      if (useAnswerPace) summary.paceBasis = 'answer_duration';
       clear();
       return summary;
     },

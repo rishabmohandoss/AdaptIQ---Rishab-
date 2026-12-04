@@ -95,9 +95,9 @@
     setEnabled(false);
     status.textContent = 'Signing out…';
     try {
-      await clerk.signOut();
-      busy = false;
-      render(clerk.user);
+      const landingUrl = new URL('index.html', window.location.href).href;
+      await clerk.signOut({ redirectUrl: landingUrl });
+      window.location.replace(landingUrl);
     } catch (error) {
       console.warn('[Auth] Clerk sign-out failed:', error);
       busy = false;

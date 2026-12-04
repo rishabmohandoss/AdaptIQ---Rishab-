@@ -41,6 +41,7 @@ window.AdaptIQ_UI = (() => {
     intervention: { active: false, timer: null, progressTimer: null },
     eventLog: [],
     charts: {},
+    dashboardInitialized: false,
     sparkBuffers: { gds: [], hpd: [], ves: [], ces: [], silr: [] },
     maxSparkPoints: 40,
     mode: 'simple',
@@ -100,6 +101,7 @@ window.AdaptIQ_UI = (() => {
   function startSession() {
     state.sessionStart = Date.now();
     state.sessionSeconds = 0;
+    updateTimer();
     state.engagedSeconds = 0;
     state.lastFaceTime = 0;
     initDashboard();
@@ -161,9 +163,18 @@ window.AdaptIQ_UI = (() => {
   // DASHBOARD INIT
   // ============================================================
   function initDashboard() {
-    initSparklines();
     initScoreRing();
     initVideoFeed();
+    for (const [key, chart] of Object.entries(state.charts)) {
+      state.sparkBuffers[key].length = 0;
+      if (!chart) continue;
+      chart.data.labels = [];
+      chart.data.datasets[0].data = [];
+      chart.update('none');
+    }
+    setMode('simple');
+    if (state.dashboardInitialized) return;
+    initSparklines();
 
     // Mic toggle
     const btnMic = document.getElementById('btn-mic-toggle');
@@ -232,7 +243,7 @@ window.AdaptIQ_UI = (() => {
     initCanvasResizeSync();
     initHelpButton();
     initCodeSandbox();
-    setMode('simple');
+    state.dashboardInitialized = true;
   }
 
   // ============================================================
@@ -624,7 +635,7 @@ window.AdaptIQ_UI = (() => {
   // ============================================================
   function makeSparkline(canvasId, color) {
     const canvas = document.getElementById(canvasId);
-    if (!canvas) return null;
+    if (!canvas || typeof Chart === 'undefined') return null;
     return new Chart(canvas.getContext('2d'), {
       type: 'line',
       data: {
@@ -1072,6 +1083,14 @@ window.AdaptIQ_UI = (() => {
 
     const status = document.getElementById('summary-pace-status');
     const list = document.getElementById('summary-pace-findings');
+    const overall = document.getElementById('summary-overall-pace');
+    if (overall) {
+      overall.hidden = !Number.isFinite(summary?.overallWpm);
+      overall.textContent = overall.hidden ? '' : `Overall rate: ${summary.overallWpm} words per minute, including pauses.`;
+      if (!overall.hidden && summary.recognition?.error) {
+        overall.textContent += ' Based on the words the browser captured.';
+      }
+    }
     if (!status || !list) return;
     list.replaceChildren();
     list.hidden = !summary?.findings.length;
@@ -1091,7 +1110,22 @@ window.AdaptIQ_UI = (() => {
         ? 'A pause is a normal part of speaking. The notes below point out longer gaps you can review.'
         : 'We didn’t hear any long gaps in the answers we could measure.'
       : 'We couldn’t measure pauses in this interview.';
-    status.textContent = `${paceStatus} ${pauseStatus}`;
+    const evidence = summary.recognition;
+    let recognitionStatus = '';
+    if (evidence?.error === 'network') {
+      recognitionStatus = 'A network error interrupted speech recognition. Some words and timing may be missing.';
+    } else if (evidence?.error) {
+      recognitionStatus = 'The browser reported a speech recognition error.';
+    } else if (evidence && !evidence.supported) {
+      recognitionStatus = 'This browser did not provide speech recognition.';
+    } else if (evidence && evidence.recognizedWords === 0) {
+      recognitionStatus = 'The browser did not recognize any words in this interview.';
+    } else if (evidence && summary.status === 'not enough data') {
+      recognitionStatus = `The browser recognized ${evidence.recognizedWords} words.`;
+    } else if (summary.paceBasis === 'answer_duration') {
+      recognitionStatus = 'Pace was compared across whole answers using their elapsed time.';
+    }
+    status.textContent = [recognitionStatus, paceStatus, pauseStatus].filter(Boolean).join(' ');
 
     const pausesByAnswer = new Map();
     for (const finding of summary.findings) {
@@ -1129,9 +1163,52 @@ window.AdaptIQ_UI = (() => {
     }
   }
 
+  function practiceFeedback(summary) {
+    const findings = summary?.findings ?? [];
+    const questionLabel = ({ questionId }) => /^\d+$/.test(questionId) ? ` on question ${Number(questionId) + 1}` : '';
+    const pace = findings.find(item => item.kind === 'pace');
+    if (pace) {
+      const faster = pace.wpm > pace.baselineWpm;
+      return {
+        observation: `One ${summary.paceBasis === 'answer_duration' ? 'answer' : 'part of an answer'}${questionLabel(pace)} was about ${Math.round(pace.wpm)} words per minute. Your comparison pace was ${Math.round(pace.baselineWpm)}.`,
+        nextStep: faster
+          ? 'Try that answer again and leave a brief beat between your main point and your example. See whether the transition feels easier to follow.'
+          : 'Try that answer again with your main point in the first sentence. Then add one concrete example and see if the answer feels easier to deliver.',
+      };
+    }
+    const pause = findings.find(item => item.kind === 'pause');
+    if (pause) {
+      const seconds = Math.round((pause.endMs - pause.startMs) / 100) / 10;
+      return {
+        observation: `There was a pause of about ${seconds} seconds between two parts of your answer${questionLabel(pause)}. Pauses can give you time to think.`,
+        nextStep: 'Try the same question again. Take a moment to pick one example, then explain what you did and what happened.',
+      };
+    }
+    const restart = findings.find(item => item.kind === 'possible_restart');
+    if (restart) {
+      return {
+        observation: `You may have restarted a sentence${questionLabel(restart)}.`,
+        nextStep: 'Try that answer again. If you lose your place, take a breath and restate the main point in one short sentence.',
+      };
+    }
+    return {
+      observation: summary?.status === 'ok'
+        ? 'Your pace stayed within the comparison threshold in the parts we could measure.'
+        : 'There wasn’t enough timed speech to identify changes in pace.',
+      nextStep: 'Pick one question and answer it in three parts. Give your main point, share one specific example, and explain the result.',
+    };
+  }
+
   function showSummary(data, paceSummary) {
     showScreen('summary');
     renderSpeakingPace(paceSummary);
+    const feedback = practiceFeedback(paceSummary);
+    document.getElementById('summary-feedback-observation').textContent = feedback.observation;
+    document.getElementById('summary-feedback-next-step').textContent = feedback.nextStep;
+    const aiInsights = document.getElementById('summary-ai-insights');
+    aiInsights.hidden = true;
+    aiInsights.open = false;
+    document.getElementById('summary-insights').textContent = '';
 
     document.getElementById('summary-grade').textContent    = data.grade || '—';
     document.getElementById('summary-subtitle').textContent =
@@ -1160,7 +1237,7 @@ window.AdaptIQ_UI = (() => {
       showScreen('profile');
     };
 
-    document.getElementById('btn-export').addEventListener('click', exportReport);
+    document.getElementById('btn-export').onclick = exportReport;
   }
 
   async function exportReport() {
@@ -1564,8 +1641,9 @@ window.AdaptIQ_UI = (() => {
       else endSession();
     });
     Bus.on('session:debrief', ({ text }) => {
-      const insightsEl = document.getElementById('summary-insights');
-      if (insightsEl && text) insightsEl.innerHTML = renderMarkdown(text);
+      if (state.currentScreen !== 'summary' || !text?.trim()) return;
+      document.getElementById('summary-insights').textContent = text;
+      document.getElementById('summary-ai-insights').hidden = false;
     });
 
     // Sensor dot wiring — camera handled via handleFaceSignal → updateVideoStatus

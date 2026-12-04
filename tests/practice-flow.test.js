@@ -19,7 +19,8 @@ function pageElements() {
         elements.set(id, {
           style: {},
           value: '',
-          classList: { add() {}, toggle() {} },
+          classList: { add() {}, remove() {}, toggle() {} },
+          replaceChildren() {},
           querySelector(selector) { return selector === 'span' ? span : svg; },
           listeners: {},
           addEventListener(type, callback) { this.listeners[type] = callback; },
@@ -40,8 +41,8 @@ async function loadSignIn(page, session, { configured = true } = {}) {
     async load() {},
     addListener(callback) { listener = callback; },
     openSignIn(options) { calls.push(options.forceRedirectUrl); },
-    async signOut() {
-      calls.push('signOut');
+    async signOut({ redirectUrl }) {
+      calls.push({ signOut: redirectUrl });
       if (session.signOutError) throw session.signOutError;
       session.user = null;
       listener({ user: null });
@@ -60,7 +61,10 @@ async function loadSignIn(page, session, { configured = true } = {}) {
         : '',
     },
     Clerk: clerk,
-    location: { href: 'http://localhost:8000/' + (page === 'landing' ? 'index.html' : 'app.html') },
+    location: {
+      href: 'http://localhost:8000/' + (page === 'landing' ? 'index.html' : 'app.html'),
+      replace(url) { this.href = url; },
+    },
   };
   vm.runInNewContext(readPage('auth.js'), {
     document, window, atob, URL, console: { warn() {} },
@@ -110,6 +114,48 @@ test('the guest setup generates built-in questions and starts the dashboard with
   assert.ok(questions.length > 0);
   assert.equal(renderedQuestions.length, questions.length);
   assert.deepEqual(actions, ['dashboard', 'start']);
+  click('weakness-continue-btn');
+  click('setup-next-step');
+  click('setup-next-step');
+  click('setup-start-btn');
+  assert.deepEqual(actions, ['dashboard', 'start']);
+  await click('setup-generate-btn');
+  click('setup-start-btn');
+  click('setup-start-btn');
+  assert.deepEqual(actions, ['dashboard', 'start', 'dashboard', 'start']);
+});
+
+test('a second dashboard start reuses charts and attaches question listeners only once', () => {
+  const ui = readPage('ui.js');
+  const source = ui.match(/function initDashboard\(\) \{[\s\S]*?\n  \}/);
+  assert(source, 'dashboard setup function missing');
+  let chartStarts = 0;
+  let listeners = 0;
+  const chart = { data: { labels: [], datasets: [{ data: [] }] }, update() {} };
+  const state = { charts: {}, sparkBuffers: { gds: [] }, dashboardInitialized: false };
+  const sandbox = {
+    state,
+    document: { getElementById() { return null; } },
+    Bus: { on() { listeners++; } },
+    initSparklines() {
+      assert.equal(++chartStarts, 1, 'rebuilding a chart would reuse a canvas already in use');
+      state.charts.gds = chart;
+    },
+  };
+  for (const name of [
+    'initScoreRing', 'initVideoFeed', 'setMode', 'updateSensorDot', 'initPanelToggles',
+    'initCameraViewModes', 'initLayoutModes', 'initCanvasResizeSync', 'initHelpButton', 'initCodeSandbox',
+  ]) sandbox[name] = () => {};
+  vm.createContext(sandbox);
+  vm.runInContext(source[0], sandbox);
+  sandbox.initDashboard();
+  chart.data.datasets[0].data = [12];
+  state.sparkBuffers.gds.push(12);
+  sandbox.initDashboard();
+  assert.equal(chartStarts, 1);
+  assert.equal(listeners, 1);
+  assert.equal(chart.data.datasets[0].data.length, 0);
+  assert.equal(state.sparkBuffers.gds.length, 0);
 });
 
 test('the two pages share the same Clerk client code', () => {
@@ -120,7 +166,7 @@ test('the two pages share the same Clerk client code', () => {
   assert.doesNotMatch(interview, /\/vs\/loader\.js/);
 });
 
-test('a returning Clerk session is shown on both pages and signing out clears it', async () => {
+test('a returning Clerk session is shown on both pages and signing out returns to the index', async () => {
   const session = {
     user: { id: 'user_test', firstName: 'Student', primaryEmailAddress: { emailAddress: 'student@example.test' } },
   };
@@ -134,8 +180,8 @@ test('a returning Clerk session is shown on both pages and signing out clears it
   const button = app.document.getElementById('account-auth-btn');
   assert.equal(button.querySelector('span').textContent, 'Sign Out');
   await button.listeners.click();
-  assert.deepEqual(app.calls, ['signOut']);
-  assert.equal(app.document.getElementById('account-sub').textContent, 'Not signed in');
+  assert.deepEqual(app.calls, [{ signOut: 'http://localhost:8000/index.html' }]);
+  assert.equal(app.window.location.href, 'http://localhost:8000/index.html');
   const returned = await loadSignIn('landing', session);
   assert.equal(returned.document.getElementById('auth-status-note').textContent, 'Not signed in');
 });
@@ -150,15 +196,16 @@ test('sign-in opens Clerk and redirects a newly signed-in user to the interview'
 
 test('a sign-out error keeps the account visible and allows a retry', async () => {
   const session = { user: { firstName: 'Student' }, signOutError: new Error('Offline') };
-  const { document } = await loadSignIn('interview', session);
+  const { document, window } = await loadSignIn('interview', session);
   const button = document.getElementById('account-auth-btn');
   await button.listeners.click();
   assert.match(document.getElementById('account-auth-status').textContent, /Sign-out failed/);
   assert.equal(document.getElementById('account-sub').textContent, 'Signed in');
   assert.equal(button.disabled, false);
+  assert.equal(window.location.href, 'http://localhost:8000/app.html');
   session.signOutError = null;
   await button.listeners.click();
-  assert.equal(document.getElementById('account-sub').textContent, 'Not signed in');
+  assert.equal(window.location.href, 'http://localhost:8000/index.html');
 });
 
 test('without a publishable key, guest practice remains available', async () => {
@@ -183,6 +230,7 @@ test('app wiring falls back to microphone-only practice and passes the review a 
   let sensorsStopped = false;
   const AudioEngine = {
     reset() {},
+    getSpeechDiagnostics() { return { supported: true, recognizedWords: 289, speechStarts: 1, speechEnds: 1, error: null }; },
     startSpeech() { speechStarted = true; },
     async flushSpeech() {
       now += 500;
@@ -224,13 +272,16 @@ test('app wiring falls back to microphone-only practice and passes the review a 
   speakingPace.speechStart();
   now = 2000;
   speakingPace.speechEnd();
-  now = 3000;
+  now = 143000;
   const end = document.getElementById('btn-end-session');
   await end.listeners.click({ currentTarget: end });
   assert.equal(sensorsStopped, true);
   assert.equal(end.disabled, false);
   assert.equal(summary.sessionId, 'practice-session');
-  assert.equal(summary.answers[0].answerLengthMs, 3000);
+  assert.equal(summary.recognition.recognizedWords, 289);
+  assert.equal(summary.answers[0].answerLengthMs, 143000);
+  assert.equal(summary.overallWpm, 121);
+  assert.equal(summary.status, 'not enough data');
   assert.equal(summary.findings[0].kind, 'possible_restart');
   assert.equal(summary.findings[0].startMs, 1000);
   assert.equal(summary.findings[0].endMs, 2000);
