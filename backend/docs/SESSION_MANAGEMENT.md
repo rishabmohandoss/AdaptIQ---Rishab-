@@ -1,68 +1,38 @@
-# A&P-3: Session Refresh and Management
+## A&P-3: Session Management and Renewal
 
-## Overview
+### Authentication and Token Renewal
+AdaptIQ uses Clerk for authentication and automatic session-token renewal. The frontend retrieves fresh Clerk tokens when necessary, allowing users to continue practice sessions without signing in repeatedly.
 
-AdaptIQ uses Clerk for authentication and session-token renewal, while Flask and PostgreSQL enforce application-specific session policies.
+### Simultaneous Refresh Requests
+The frontend uses a shared pending promise to coordinate overlapping forced-refresh requests. This prevents the application from initiating duplicate token requests through its API helper.
 
-## Session Refresh
+### Session Expiration and Inactivity
+The Flask backend enforces the following provisional local session policies:
+- Maximum session duration: 8 hours.
+- Inactivity timeout: 30 minutes.
+- Revoked and expired sessions are denied access.
 
-Clerk manages session-token generation and automatic renewal through its frontend SDK.
+These values should be confirmed with the team before production deployment.
 
-AdaptIQ does not currently issue independent refresh tokens through Flask. This design avoids maintaining two separate authentication token lifecycles.
+### Logout
+The Flask logout endpoint revokes the PostgreSQL session and requests revocation of the corresponding Clerk session.
 
-The original requirement for a custom refresh endpoint, token rotation, and reuse detection requires team/sponsor confirmation that Clerk-managed session renewal is an acceptable replacement.
+### When Users Must Sign In Again
+Users must authenticate again when:
+- Their Clerk session expires or is revoked.
+- Their PostgreSQL session reaches its absolute expiration.
+- Their PostgreSQL session exceeds the inactivity timeout.
+- Their account is disabled.
+- Their session is revoked during logout.
 
-## Local Session Management
+### Testing
+Successfully verified:
+- Clerk sign-in and backend authentication.
+- PostgreSQL user/session validation.
+- Fresh Clerk token retrieval.
+- Authenticated Flask requests returning HTTP 200.
+- Concurrent frontend refresh requests.
+- Automated authentication and logout tests.
 
-After Flask verifies a Clerk token, AdaptIQ checks the corresponding PostgreSQL session.
-
-The current implementation includes:
-
-- Eight-hour local session lifetime.
-- Thirty-minute inactivity timeout.
-- Session activity tracking.
-- Rejection of expired and revoked sessions.
-- Rejection of disabled users.
-- Prevention of duplicate local sessions during concurrent creation.
-
-Session lifetime settings are provisional and must be aligned with the team's approved Clerk configuration.
-
-## Logout
-
-Protected endpoint: `POST /api/auth/logout`
-
-The endpoint:
-
-1. Verifies the authenticated user and session.
-2. Revokes the PostgreSQL session.
-3. Requests revocation of the matching Clerk session.
-4. Returns success only when both operations succeed.
-
-If Clerk revocation fails, the local session remains revoked and the API returns an error.
-
-A retry or administrative reconciliation mechanism is still needed for failures that occur after local revocation.
-
-## Security
-
-Clerk credentials must be stored in environment variables and never committed to Git.
-
-Session IDs are obtained from verified Clerk authentication claims.
-
-Revoked or expired local sessions cannot regain access through the same Clerk session ID.
-
-## Testing
-
-Run tests using:
-
-`python -m pytest tests/ -q`
-
-Tests cover local session validation, expiration, revocation, logout, and mocked Clerk failure handling.
-
-## Pending Integration
-
-- Confirm Clerk-managed renewal satisfies the original refresh-token requirements.
-- Test login, session refresh, and logout with the frontend.
-- Verify Clerk and PostgreSQL session lifetimes match approved policies.
-- Implement reliable recovery when Clerk revocation fails.
-- Verify concurrent refresh and revocation behavior.
-- Confirm the final configuration with the Account & Sign-In teammate.
+### Acceptance Criteria Note
+Clerk-managed token renewal replaces the proposed custom Flask refresh-token system. The original requirements for a Flask refresh endpoint, custom token rotation, and reuse detection remain subject to team or sponsor approval of this alternative design.

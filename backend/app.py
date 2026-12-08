@@ -1,3 +1,4 @@
+from flask_cors import CORS
 from flask import Flask, jsonify, request, g
 from auth.clerk_auth import clerk_required, auth_error
 from rate_limit import TokenBucketLimiter
@@ -9,6 +10,16 @@ from auth.clerk_session_revoke import revoke_clerk_session
 
 def create_app():
     app = Flask(__name__)
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": ["http://localhost:8000"],
+                "methods": ["GET", "POST", "OPTIONS"],
+                "allow_headers": ["Authorization", "Content-Type"],
+            }
+        },
+    )
     app.register_blueprint(clerk_webhook_bp)
     demo_limiter = TokenBucketLimiter(capacity=5, refill_per_second=0.5)
 
