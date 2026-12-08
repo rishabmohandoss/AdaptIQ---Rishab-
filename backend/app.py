@@ -1,10 +1,25 @@
-from flask import Flask, jsonify, request
-from auth.clerk_auth import clerk_required
+from flask_cors import CORS
+from flask import Flask, jsonify, request, g
+from auth.clerk_auth import clerk_required, auth_error
 from rate_limit import TokenBucketLimiter
 from auth.clerk_webhook import clerk_webhook_bp
+from sqlalchemy.exc import SQLAlchemyError
+from db.connection import SessionLocal
+from auth.session_revoke import revoke_local_session
+from auth.clerk_session_revoke import revoke_clerk_session
 
 def create_app():
     app = Flask(__name__)
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": ["http://localhost:8000"],
+                "methods": ["GET", "POST", "OPTIONS"],
+                "allow_headers": ["Authorization", "Content-Type"],
+            }
+        },
+    )
     app.register_blueprint(clerk_webhook_bp)
     demo_limiter = TokenBucketLimiter(capacity=5, refill_per_second=0.5)
 
@@ -33,5 +48,52 @@ def create_app():
             "clerk_user_id": g.clerk_user_id,
             "clerk_session_id": g.clerk_session_id,
         })
+
+
+    @app.post("/api/auth/logout")
+    @clerk_required
+    def logout():
+        # First, revoke the session in PostgreSQL.
+        try:
+            with SessionLocal.begin() as db:
+                revoked = revoke_local_session(
+                    db,
+                    g.user_id,
+                    g.clerk_session_id,
+                )
+
+                if not revoked:
+                    return auth_error(
+                        "SESSION_NOT_FOUND",
+                        "Authenticated session not found",
+                        409,
+                    )
+
+        except SQLAlchemyError:
+            return auth_error(
+                "DATABASE_UNAVAILABLE",
+                "Unable to revoke local session",
+                503,
+            )
+
+        # PostgreSQL has committed. Now revoke Clerk.
+        try:
+            revoke_clerk_session(g.clerk_session_id)
+
+        except Exception:
+            return auth_error(
+                "CLERK_REVOCATION_FAILED",
+                "Local session revoked, but Clerk logout could not be confirmed",
+                503,
+            )
+
+        response = jsonify({
+            "message": "Session successfully revoked",
+            "logged_out": True,
+        })
+        response.headers["Cache-Control"] = "no-store"
+
+        return response, 200
+
 
     return app
