@@ -66,6 +66,46 @@ def has_permission(
     return db.scalar(statement) is not None
 
 
+def get_user_permissions(
+    db,
+    user_id,
+    organization_id,
+):
+    """
+    Return the user's effective permissions
+    within the specified organization.
+    """
+
+    if not user_id or not organization_id:
+        return []
+
+    statement = (
+        select(Permission.name)
+        .join(
+            RolePermission,
+            Permission.id == RolePermission.permission_id,
+        )
+        .join(
+            UserRoleAssignment,
+            RolePermission.role_id
+            == UserRoleAssignment.role_id,
+        )
+        .join(
+            OrganizationMembership,
+            UserRoleAssignment.membership_id
+            == OrganizationMembership.id,
+        )
+        .where(
+            OrganizationMembership.user_id == user_id,
+            OrganizationMembership.organization_id
+            == organization_id,
+        )
+        .distinct()
+        .order_by(Permission.name)
+    )
+
+    return list(db.scalars(statement).all())
+
 def require_permission(permission_name):
     """
     Require an authenticated user's permission
