@@ -5,8 +5,14 @@ from rate_limit import TokenBucketLimiter
 from auth.clerk_webhook import clerk_webhook_bp
 from sqlalchemy.exc import SQLAlchemyError
 from db.connection import SessionLocal
-from auth.session_revoke import revoke_local_session
-from auth.clerk_session_revoke import revoke_clerk_session
+from auth.session_revoke import (
+    revoke_local_session,
+    revoke_all_local_sessions,
+)
+from auth.clerk_session_revoke import (
+    revoke_clerk_session,
+    revoke_all_clerk_sessions,
+)
 
 def create_app():
     app = Flask(__name__)
@@ -95,5 +101,50 @@ def create_app():
 
         return response, 200
 
+
+    @app.post("/api/auth/logout-all")
+    @clerk_required
+    def logout_all():
+        # Revoke all known local sessions first.
+        try:
+            with SessionLocal.begin() as db:
+                revoked_count = revoke_all_local_sessions(
+                    db,
+                    g.user_id,
+                )
+
+        except SQLAlchemyError:
+            return auth_error(
+                "DATABASE_UNAVAILABLE",
+                "Unable to revoke local sessions",
+                503,
+            )
+
+        # Local changes have committed.
+        # Revoke all active sessions at Clerk.
+        try:
+            clerk_count = revoke_all_clerk_sessions(
+                g.clerk_user_id
+            )
+
+        except Exception:
+            return auth_error(
+                "CLERK_REVOCATION_FAILED",
+                "Local sessions were revoked, but Clerk "
+                "revocation could not be confirmed",
+                503,
+            )
+
+        response = jsonify({
+            "message": "All sessions successfully revoked",
+            "logged_out": True,
+            "sign_in_required": True,
+            "local_sessions_revoked": revoked_count,
+            "clerk_sessions_revoked": clerk_count,
+        })
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response, 200
 
     return app
