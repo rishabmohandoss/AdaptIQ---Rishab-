@@ -7,3 +7,4 @@ from db.models.role_permission import RolePermission
 from db.models.user_role_assignment import UserRoleAssignment
 from db.models.session import Session
 from db.models.refresh_token import RefreshToken
+from .coach_candidate_assignment import CoachCandidateAssignment
