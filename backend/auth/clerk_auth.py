@@ -1,4 +1,3 @@
-
 import os
 from functools import wraps
 
@@ -16,9 +15,11 @@ from db.connection import SessionLocal
 from auth.session_sync import (
     resolve_clerk_session,
     SessionAccessDenied,
+    SessionVerificationUnavailable,
 )
 
 load_dotenv()
+
 
 
 def auth_error(code, message, status):
@@ -27,8 +28,10 @@ def auth_error(code, message, status):
         "error": {
             "code": code,
             "message": message,
-        }
+        },
+        "sign_in_required": status == 401,
     })
+
     response.status_code = status
     response.headers["Cache-Control"] = "no-store"
 
@@ -138,9 +141,15 @@ def clerk_required(view):
 
         except SessionAccessDenied:
             return auth_error(
-                "ACCESS_DENIED",
-                "Account or session is not authorized",
-                403,
+                "SESSION_ACCESS_DENIED",
+                "Your account or session is no longer authorized. Please sign in again.",
+                401,
+            )
+        except SessionVerificationUnavailable:
+            return auth_error(
+                "SESSION_VERIFICATION_UNAVAILABLE",
+                "Unable to verify your session. Please try again.",
+                503,
             )
 
         except SQLAlchemyError:

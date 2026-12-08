@@ -54,9 +54,10 @@ def test_disabled_user():
     ):
         response = client.get("/api/auth/me")
 
-    assert response.status_code == 403
-    assert response.json["error"]["code"] == "ACCESS_DENIED"
-
+    assert response.status_code == 401
+    assert response.json["error"]["code"] == "SESSION_ACCESS_DENIED"
+    assert response.json["sign_in_required"] is True
+    assert response.headers["Cache-Control"] == "no-store"
 
 def test_invalid_issuer():
     app = create_app()

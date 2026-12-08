@@ -45,6 +45,25 @@ async function loadSignIn(page, session, { configured = true } = {}) {
     addListener(callback) { listener = callback; },
 
     openSignIn(options) { calls.push(options.forceRedirectUrl); },
+
+    openSignIn(options) {
+      if (session.openError) {
+        throw session.openError;
+      }
+
+      calls.push(options.forceRedirectUrl);
+    },
+
+    openSignUp(options) {
+      if (session.openError) {
+        throw session.openError;
+      }
+
+      calls.push({
+        signup: options.forceRedirectUrl,
+      });
+    },
+
     async signOut({ redirectUrl }) {
       calls.push({ signOut: redirectUrl });
 
@@ -197,7 +216,9 @@ test('a returning Clerk session is shown on both pages and signing out returns t
   assert.equal(button.querySelector('span').textContent, 'Sign Out');
   assert.equal(create.style.display, 'none');
   await button.listeners.click();
-  assert.deepEqual(app.calls, ['signOut']);
+  assert.deepEqual(app.calls, [
+    { signOut: "http://localhost:8000/index.html" },
+  ]);
   assert.equal(app.reloads, 1);
   assert.equal(app.document.body.style.display, 'none');
   const signedOutApp = await loadSignIn('interview', session);

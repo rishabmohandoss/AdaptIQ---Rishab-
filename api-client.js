@@ -55,6 +55,7 @@
   }
 
 
+
   async function authenticatedFetch(path, options = {}) {
     const token = await getAccessToken();
 
@@ -69,8 +70,30 @@
       }
     );
 
+    // Check whether the backend requires a new sign-in.
+    if (response.status === 401) {
+      let data = {};
+
+      try {
+        data = await response.clone().json();
+      } catch {
+        // The response might not contain JSON.
+      }
+
+      if (data.sign_in_required === true) {
+        window.dispatchEvent(
+          new CustomEvent("adaptiq:sign-in-required", {
+            detail: {
+              code: data.error?.code ?? "UNAUTHORIZED",
+            },
+          })
+        );
+      }
+    }
+
     return response;
   }
+
 
   window.AdaptIQ_API = {
     authenticatedFetch,
