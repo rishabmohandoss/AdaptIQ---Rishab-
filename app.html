@@ -5602,12 +5602,41 @@ window.InterviewScorecard = InterviewScorecard;
 // 6. SESSION MANAGER
 // =========================================================
 const SessionManager = (() => {
-  let sessionStartTime = null, lastSessionData = null;
 
-  function start() { sessionStartTime = Date.now(); lastSessionData = null; }
+let sessionStartTime = null;
+let lastSessionData = null;
+let pausedAt = null;
+let totalPausedMs = 0;
+
+function start() {
+  sessionStartTime = Date.now();
+  lastSessionData = null;
+  pausedAt = null;
+  totalPausedMs = 0;
+}
+
+function pause() {
+  if (sessionStartTime !== null && pausedAt === null) {
+    pausedAt = Date.now();
+  }
+}
+
+function resume() {
+  if (pausedAt !== null) {
+    totalPausedMs += Date.now() - pausedAt;
+    pausedAt = null;
+  }
+}
+
 
   async function endSession(paceSummary) {
-    const duration = sessionStartTime ? Date.now() - sessionStartTime : 0;
+const endTime = Date.now();
+const pausedDuration =
+  totalPausedMs + (pausedAt !== null ? endTime - pausedAt : 0);
+
+const duration = sessionStartTime !== null
+  ? Math.max(0, endTime - sessionStartTime - pausedDuration)
+  : 0;
     lastSessionData = {
       duration_ms:       duration,
       duration_readable: `${Math.floor(duration / 60000)}m ${Math.floor((duration % 60000) / 1000)}s`,
@@ -5634,11 +5663,23 @@ const SessionManager = (() => {
     return lastSessionData;
   }
 
-  return { start, endSession, getSessionData() { return lastSessionData; } };
+return {
+  start,
+  pause,
+  resume,
+  endSession,
+  getSessionData() { return lastSessionData; }
+};
 })();
 
 window.SessionManager = SessionManager;
+window.addEventListener("adaptiq:practice-auth-paused", () => {
+  SessionManager.pause();
+});
 
+window.addEventListener("adaptiq:practice-auth-restored", () => {
+  SessionManager.resume();
+});
 // =========================================================
 // 7. BRAIN MANAGER
 // =========================================================
@@ -5731,6 +5772,31 @@ window.BrainManager = {
     function prev() { if (current > 0) { current--; render(); _announce(); } }
     function reset() { current = 0; render(); _announce(); }
 
+function getProgress() {
+  return {
+    questionIndex: current,
+    totalQuestions: QUESTIONS.length
+  };
+}
+
+function restoreProgress(progress) {
+  if (!progress || !Number.isInteger(progress.questionIndex)) {
+    return false;
+  }
+
+  const index = progress.questionIndex;
+
+  if (index < 0 || index >= QUESTIONS.length) {
+    return false;
+  }
+
+  current = index;
+  render();
+  _announce();
+
+  return true;
+}
+
     function init() {
       const prevBtn = document.getElementById('btn-prev-q');
       const nextBtn = document.getElementById('btn-next-q');
@@ -5766,7 +5832,19 @@ window.BrainManager = {
       _announce();
     }
 
-    return { init, next, prev, reset, setQuestions, get current() { return current; }, get total() { return QUESTIONS.length; }, get(i) { return QUESTIONS[i]; } };
+return {
+  init,
+  next,
+  prev,
+  reset,
+  setQuestions,
+  getProgress,
+  restoreProgress,
+  get current() { return current; },
+  get total() { return QUESTIONS.length; },
+  get(i) { return QUESTIONS[i]; }
+};
+
   })();
   </script>
 
@@ -5904,5 +5982,6 @@ window.BrainManager = {
   </script>
   <script src="auth.js"></script>
   <script src="api-client.js"></script>
+  <script src="practice-auth-guard.js"></script>
 </body>
 </html>
