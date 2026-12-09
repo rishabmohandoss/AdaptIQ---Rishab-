@@ -74,11 +74,40 @@ Frontend:
 Backend:
 - python -m pytest tests/ -q
 
+
 ## Integration Status
 
-Reusable authentication and permission UI components
-are implemented.
+### Implemented
 
-Integration into the active interview interface,
-practice-state preservation, and endpoint-level
-authorization must be verified before production release.
+- Protected React components for signed-in users.
+- Permission-based navigation using Flask.
+- Clear access-denied and sign-in-required messages.
+- Organization-scoped permission lookup.
+- Authentication interruption handling in app.html.
+- Preservation of the current interview question.
+- Pausing and resuming the interview timer.
+- Session-duration calculation that excludes authentication pauses.
+- Flask session revalidation through /api/auth/me.
+- Continued support for guest interview practice.
+
+### Verification
+
+- TypeScript checks passed.
+- Frontend unit tests passed.
+- Vite build passed.
+- Backend pytest suite passed.
+- Browser interruption message displayed successfully.
+- Flask /api/auth/me returned HTTP 200.
+- Interview resumed after successful authentication revalidation.
+
+### Remaining Limitations
+
+- A full Clerk sign-in redirect may reset in-memory progress.
+- Microphone and transcript collection are not fully paused
+  during authentication interruptions.
+- Full answer and recording recovery across page reloads
+  is not implemented.
+- Organization permissions must be revalidated before
+  resuming organization-protected operations.
+- Actual Flask practice-resource endpoints still need
+  permission decorators when those resources are integrated.
