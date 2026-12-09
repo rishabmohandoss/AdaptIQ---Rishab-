@@ -13,10 +13,11 @@ export function PracticeSessionGuard({
   onPause,
   onResume,
 }: PracticeSessionGuardProps) {
-  const { status } = useAdaptIQAuth();
+  const { status, getAccessToken } = useAdaptIQAuth();
 
   const [interrupted, setInterrupted] = useState(false);
-
+const [checkingSession, setCheckingSession] = useState(false);
+const [verificationError, setVerificationError] = useState(false);
   useEffect(() => {
     if (status === "signed-out") {
       setInterrupted(true);
@@ -24,12 +25,51 @@ export function PracticeSessionGuard({
     }
   }, [status, onPause]);
 
-  function handleResume() {
-    if (status !== "signed-in") return;
+
+async function handleResume() {
+  if (status !== "signed-in" || checkingSession) {
+    return;
+  }
+
+  setCheckingSession(true);
+  setVerificationError(false);
+
+  try {
+    const token = await getAccessToken(true);
+
+    if (!token) {
+      setVerificationError(true);
+      return;
+    }
+
+    const apiBase =
+      import.meta.env.VITE_API_BASE_URL ??
+      "http://localhost:5000";
+
+    const response = await fetch(
+      `${apiBase}/api/auth/me`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        cache: "no-store",
+      }
+    );
+
+    if (!response.ok) {
+      setVerificationError(true);
+      return;
+    }
 
     setInterrupted(false);
     onResume?.();
+  } catch {
+    setVerificationError(true);
+  } finally {
+    setCheckingSession(false);
   }
+}
+
 
 useEffect(() => {
   function handleSignInRequired() {
@@ -65,12 +105,26 @@ useEffect(() => {
           <SessionInterrupted />
 
           {status === "signed-in" && (
-            <button
-              type="button"
-              onClick={handleResume}
-            >
-              Continue Practice
-            </button>
+
+<>
+  <button
+    type="button"
+    onClick={handleResume}
+    disabled={checkingSession}
+  >
+    {checkingSession
+      ? "Checking session..."
+      : "Continue Practice"}
+  </button>
+
+  {verificationError && (
+    <p role="alert">
+      We couldn't verify your session.
+      Please sign in again or retry.
+    </p>
+  )}
+</>
+
           )}
         </div>
       )}
