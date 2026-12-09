@@ -1,3 +1,9 @@
+from uuid import UUID
+
+from auth.permissions import (
+    get_user_permissions,
+    is_organization_member,
+)
 from flask_cors import CORS
 from flask import Flask, jsonify, request, g
 from auth.clerk_auth import clerk_required, auth_error
@@ -141,6 +147,50 @@ def create_app():
             "sign_in_required": True,
             "local_sessions_revoked": revoked_count,
             "clerk_sessions_revoked": clerk_count,
+        })
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return response, 200
+
+    @app.get("/api/organizations/<uuid:organization_id>/permissions")
+    @clerk_required
+    def organization_permissions(organization_id):
+        """
+        Return permissions for the authenticated user
+        within the specified organization.
+        """
+        try:
+            with SessionLocal() as db:
+                # Membership must be checked separately
+                # from permissions.
+                if not is_organization_member(
+                    db,
+                    g.user_id,
+                    organization_id,
+                ):
+                    return auth_error(
+                        "ACCESS_DENIED",
+                        "You do not have access to this organization",
+                        403,
+                    )
+
+                permissions = get_user_permissions(
+                    db,
+                    g.user_id,
+                    organization_id,
+                )
+
+        except SQLAlchemyError:
+            return auth_error(
+                "DATABASE_UNAVAILABLE",
+                "Unable to retrieve permissions",
+                503,
+            )
+
+        response = jsonify({
+            "organization_id": str(organization_id),
+            "permissions": permissions,
         })
 
         response.headers["Cache-Control"] = "no-store"

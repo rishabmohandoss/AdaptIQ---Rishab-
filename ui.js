@@ -99,6 +99,7 @@ window.AdaptIQ_UI = (() => {
   // SESSION MANAGEMENT
   // ============================================================
   function startSession() {
+    state.sessionAuthPaused = false;
     state.sessionStart = Date.now();
     state.sessionSeconds = 0;
     updateTimer();
@@ -114,10 +115,12 @@ window.AdaptIQ_UI = (() => {
       setTimeout(() => { warmupPill.style.opacity = '0'; }, 8000);
     }
 
-    state.sessionTimerInterval = setInterval(() => {
-      state.sessionSeconds++;
-      updateTimer();
-    }, 1000);
+state.sessionTimerInterval = setInterval(() => {
+  if (!state.sessionAuthPaused) {
+    state.sessionSeconds++;
+    updateTimer();
+  }
+}, 1000);
 
     // Engagement Time: count seconds where a face was actively detected
     state.engagementTimerInterval = setInterval(() => {
@@ -127,8 +130,18 @@ window.AdaptIQ_UI = (() => {
       }
     }, 1000);
 
+
     addEventLog('info', `Session started · Profile: <strong>${(state.profile || 'default').toUpperCase()}</strong>`);
   }
+
+  // Listen once for authentication interruptions.
+  window.addEventListener("adaptiq:practice-auth-paused", () => {
+    state.sessionAuthPaused = true;
+  });
+
+  window.addEventListener("adaptiq:practice-auth-restored", () => {
+    state.sessionAuthPaused = false;
+  });
 
   function updateTimer() {
     const el = document.getElementById('session-timer');
