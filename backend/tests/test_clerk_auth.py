@@ -96,3 +96,84 @@ def test_invalid_issuer():
 
     assert response.status_code == 401
     assert response.json["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_expired_token():
+    app = create_app()
+    app.config["TESTING"] = True
+
+    client = app.test_client()
+
+    # Simulate Clerk rejecting an expired token.
+    fake_clerk_state = SimpleNamespace(
+        is_signed_in=False,
+        payload=None,
+    )
+
+    with (
+        patch.dict(
+            "os.environ",
+            {
+                "CLERK_ISSUER": "https://test-clerk.example",
+                "CLERK_SECRET_KEY": "test-secret",
+                "CLERK_AUTHORIZED_PARTIES": "https://adaptiq.study",
+            },
+        ),
+        patch(
+            "auth.clerk_auth.authenticate_request",
+            return_value=fake_clerk_state,
+        ),
+        patch("auth.clerk_auth.SessionLocal") as mock_db,
+    ):
+        response = client.get(
+            "/api/auth/me",
+            headers={
+                "Authorization": "Bearer expired-test-token"
+            },
+        )
+
+        # Rejected tokens must not reach the database.
+        mock_db.assert_not_called()
+
+    assert response.status_code == 401
+    assert response.json["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_invalid_token_rejected():
+    app = create_app()
+    app.config["TESTING"] = True
+
+    client = app.test_client()
+
+    # Simulate Clerk rejecting an invalid token.
+    fake_clerk_state = SimpleNamespace(
+        is_signed_in=False,
+        payload=None,
+    )
+
+    with (
+        patch.dict(
+            "os.environ",
+            {
+                "CLERK_ISSUER": "https://test-clerk.example",
+                "CLERK_SECRET_KEY": "test-secret",
+                "CLERK_AUTHORIZED_PARTIES": "https://adaptiq.study",
+            },
+        ),
+        patch(
+            "auth.clerk_auth.authenticate_request",
+            return_value=fake_clerk_state,
+        ),
+        patch("auth.clerk_auth.SessionLocal") as mock_db,
+    ):
+        response = client.get(
+            "/api/auth/me",
+            headers={
+                "Authorization": "Bearer invalid-test-token"
+            },
+        )
+
+        mock_db.assert_not_called()
+
+    assert response.status_code == 401
+    assert response.json["error"]["code"] == "UNAUTHORIZED"

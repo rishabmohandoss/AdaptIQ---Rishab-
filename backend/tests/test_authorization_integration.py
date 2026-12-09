@@ -257,3 +257,105 @@ def test_coach_assignment_boundaries(db):
         org.id,
         "candidate:review",
     )
+
+
+def test_user_with_multiple_roles(db):
+    roles = setup_test_roles(db)
+
+    org_a = Organization(name="Multi Role Organization A")
+    org_b = Organization(name="Multi Role Organization B")
+
+    db.add_all([org_a, org_b])
+    db.flush()
+
+    user = create_user(db)
+
+    membership = create_membership(db, user, org_a)
+
+    # The same user is both a Candidate and Coach.
+    assign_role(db, membership, roles["candidate"])
+    assign_role(db, membership, roles["coach"])
+
+    # Candidate permissions.
+    assert has_permission(
+        db, user.id, org_a.id, "practice:view"
+    )
+
+    assert has_permission(
+        db, user.id, org_a.id, "practice:create"
+    )
+
+    # Coach permission.
+    assert has_permission(
+        db, user.id, org_a.id, "candidate:review"
+    )
+
+    # The user is not an organization admin.
+    assert not has_permission(
+        db, user.id, org_a.id, "organization:manage"
+    )
+
+    # Neither role grants access to another organization.
+    assert not has_permission(
+        db, user.id, org_b.id, "practice:view"
+    )
+
+    assert not has_permission(
+        db, user.id, org_b.id, "candidate:review"
+    )
+
+def test_permission_removed_after_role_revocation(db):
+    roles = setup_test_roles(db)
+
+    organization = Organization(
+        name="Permission Change Test Organization"
+    )
+    db.add(organization)
+    db.flush()
+
+    user = create_user(db)
+    membership = create_membership(
+        db, user, organization
+    )
+
+    # Initially, the user has the Candidate role.
+    assign_role(
+        db,
+        membership,
+        roles["candidate"]
+    )
+
+    assert has_permission(
+        db,
+        user.id,
+        organization.id,
+        "practice:view"
+    )
+
+    # An administrator removes the Candidate role.
+    assignment = db.scalar(
+        select(UserRoleAssignment).where(
+            UserRoleAssignment.membership_id == membership.id,
+            UserRoleAssignment.role_id == roles["candidate"].id,
+        )
+    )
+
+    assert assignment is not None
+
+    db.delete(assignment)
+    db.flush()
+
+    # Permission must disappear immediately.
+    assert not has_permission(
+        db,
+        user.id,
+        organization.id,
+        "practice:view"
+    )
+
+    assert not has_permission(
+        db,
+        user.id,
+        organization.id,
+        "practice:create"
+    )

@@ -57,3 +57,23 @@ describe("AdaptIQ token manager", () => {
     expect(await manager.getAccessToken()).toBeNull();
   });
 });
+
+it("refreshes a token without requiring a new login", async () => {
+  const getToken = vi.fn()
+    .mockResolvedValueOnce("original-token")
+    .mockResolvedValueOnce("refreshed-token");
+
+  const manager = createTokenManager(getToken);
+
+  const originalToken = await manager.getAccessToken();
+  const refreshedToken = await manager.getAccessToken(true);
+
+  expect(originalToken).toBe("original-token");
+  expect(refreshedToken).toBe("refreshed-token");
+
+  expect(getToken).toHaveBeenNthCalledWith(2, {
+    skipCache: true,
+  });
+
+  expect(getToken).toHaveBeenCalledTimes(2);
+});
